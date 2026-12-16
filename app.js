@@ -232,7 +232,7 @@ function pBase() {
   const B = S.base;
   return `<div class="bhead"><h2>My base</h2><span class="cnt" id="bcnt">${B.length} people · ${B.filter(c => c.status !== 'new').length} talked with</span><button class="btn small ghost" data-act="add">${ic('plus')} Add</button></div>
   <input type="search" id="pq" placeholder="Search the people in my base" value="${esc(S.q)}">
-  <p class="note bhint" id="bhint" style="margin:0">Tap a name to message one person, or <button class="btn quiet" id="bulkbtn" data-act="send">message several at once</button>.</p>
+  <p class="note bhint" id="bhint" style="margin:0">Tap a name to message one person, or <button class="btn quiet" id="bulkbtn" data-act="send">text several at once, each with their own name</button>.</p>
   ${B.some(c => c.match_state === 'not_found') ? `<button class="msec" id="tocheck" data-person="${B.find(c => c.match_state === 'not_found').id}"><span><b>${B.filter(c => c.match_state === 'not_found').length} not found on the voter list yet</b><small>Their registration may be under a legal name. Tap to check one.</small></span></button>` : ''}
   <div id="blist" style="display:flex;flex-direction:column;gap:10px">${baseList()}</div>`;
 }
@@ -368,25 +368,42 @@ function readContacts(text, name) {
 }
 
 /* ---------- text several people ---------- */
+const sendPool = () => S.base.filter(canMsg);
+function sendShown(V) {
+  return sendPool().filter(c => (!V.fh || c.neighborhood === V.fh) && (!V.fhow || c.how === V.fhow) && (!V.fgrp || c.grp === V.fgrp) && (!V.fst || grpOf(c) === V.fst));
+}
+const sendPicked = V => sendPool().filter(c => V.sel[c.id] && c.phone);
 function pSend() {
-  const V = S.view, ok = S.base.filter(c => canMsg(c)), off = S.base.filter(c => !canMsg(c));
+  const V = S.view, pool = sendPool(), off = S.base.filter(c => !canMsg(c));
   if (V.queue) {
-    const id = V.queue[V.at], c = byId(id);
-    if (!c) return `<h2>All done</h2><div class="card" id="queue"><p>You went through everyone you picked.</p><div class="acts"><button class="btn" data-act="back">Back to my base</button></div></div>`;
+    const id = V.queue[V.at], c = byId(id), nx = byId(V.queue[V.at + 1]);
+    if (!c) return `<h2>All done</h2><div class="card" id="queue"><p>You went through everyone you picked. ${V.sent || 0} ${V.sent === 1 ? 'text' : 'texts'} recorded.</p><div class="acts"><button class="btn" data-act="back">Back to my base</button></div></div>`;
     const body = fill(V.text, c);
     return `<h2>Text ${V.at + 1} of ${V.queue.length}</h2><div class="card" id="queue"><h3>${esc(full(c))}</h3><div class="msgbox">${esc(body)}</div>
-      <div class="acts"><a class="btn" href="${esc(smsOne(c.phone, body))}">Open in Messages</a><button class="btn ghost" data-act="qnext">Sent, next ${ptsB(pt('msg'))}</button><button class="btn quiet" data-act="qskip">Skip</button></div>
-      <p class="note" style="margin-top:6px">Each person gets their own text with their own name. Nobody sees who else you wrote to.</p></div>`;
+      <div class="acts"><a class="btn" id="qopen" href="${esc(smsOne(c.phone, body))}">Open in Messages</a>
+      ${nx ? `<a class="btn ghost" id="qnextgo" data-act="qnextopen" href="${esc(smsOne(nx.phone, fill(V.text, nx)))}">Sent · open ${esc(nm(nx))}’s ${ptsB(pt('msg'))}</a>` : `<button class="btn ghost" data-act="qnext">Sent · finish ${ptsB(pt('msg'))}</button>`}
+      <button class="btn quiet" data-act="qskip">Skip</button></div>
+      <p class="note" style="margin-top:6px">Each person gets their own text with their own name, and nobody sees who else you wrote to. Your phone sends each one itself, so you press Send once per person in Messages.</p></div>`;
   }
   if (V.groupSent) return `<h2>Group message</h2><div class="card" id="queue"><p><b>Did you send it?</b></p><div class="acts"><button class="btn" data-act="gsent">Yes, I sent it</button><button class="btn quiet" data-act="gnot">Not yet</button></div></div>`;
-  const mode = V.mode || 'each', sel = V.sel || {}, n = Object.values(sel).filter(Boolean).length, text = V.text ?? script(mode === 'group' ? 'group' : 'hello');
-  const picked = ok.filter(c => sel[c.id] && c.phone);
+  const mode = V.mode || 'each', sel = V.sel, text = V.text ?? script(mode === 'group' ? 'group' : 'hello'), shown = sendShown(V), picked = sendPicked(V), n = picked.length;
+  const hoods = [...new Set(pool.map(c => c.neighborhood).filter(Boolean))].sort(), hows = list('how').filter(l => pool.some(c => c.how === l.value)), grps = list('group').filter(l => pool.some(c => c.grp === l.value));
+  const sf = (k, label, opts) => `<label class="f">${label}<select data-sf="${k}"><option value="">Everyone</option>${opts.map(o => opt(o[0], o[1], V[k])).join('')}</select></label>`;
+  const filtered = V.fh || V.fhow || V.fgrp || V.fst;
   return `<h2>Message several people</h2>
   <div class="chips" id="sendmode"><button class="chip${mode === 'each' ? ' on' : ''}" data-mode="each">Separate texts, each with their name</button><button class="chip${mode === 'group' ? ' on' : ''}" data-mode="group">One group message</button></div>
-  <p class="note" style="margin:0">${mode === 'each' ? 'Your phone sends one text at a time. TouchBase lines them up and fills in each first name, so it is one tap per person.' : 'Everyone is in one thread and can see each other. Use this only for people who know each other.'}</p>
-  <div class="card"><h3>Message</h3><textarea data-stext>${esc(text)}</textarea><p class="note" style="margin-top:4px">${mode === 'each' ? '{first} becomes each person\'s first name.' : ''}</p></div>
-  <div class="list" id="sendlist">${ok.map(c => `<label class="row" style="cursor:pointer${c.phone ? '' : ';opacity:.55'}"><input type="checkbox" data-sel="${c.id}" ${sel[c.id] && c.phone ? 'checked' : ''} ${c.phone ? '' : 'disabled'} style="width:18px;height:18px;flex:none"><div><div class="nm">${esc(full(c))}</div><div class="ad">${c.phone ? rowText(c) : 'No mobile number saved'}</div></div></label>`).join('')}
-  ${off.map(c => `<div class="row off"><input type="checkbox" disabled style="width:18px;height:18px;flex:none"><div><div class="nm">${esc(full(c))}</div><div class="ad">${c.oth ? 'Existing connection' : c.interest === 'no' ? 'Not interested' : 'Resting'}</div></div></div>`).join('')}</div>
+  <p class="note" style="margin:0">${mode === 'each' ? 'Like a mail merge: one message, and each person gets their own text with their first name. TouchBase lines them up; your phone sends them one at a time.' : 'Everyone is in one thread and can see each other. Use this only for people who know each other.'}</p>
+  <div class="card"><h3>Message</h3><textarea data-stext>${esc(text)}</textarea><p class="note" style="margin-top:4px">${mode === 'each' ? '{first} becomes each person’s first name, or what you call them.' : ''}</p></div>
+  <div class="card" id="sendwho"><h3>Who gets it</h3>
+    <div class="two2">${sf('fh', 'Neighborhood', hoods.map(h => [h, h]))}${sf('fst', 'Where things stand', [['next', 'Not contacted yet'], ['wait', 'Waiting to hear back'], ['talk', 'Talked with']])}</div>
+    <div class="two2">${sf('fhow', 'How you know them', hows.map(l => [l.value, l.value]))}${sf('fgrp', 'Group', grps.map(l => [l.value, l.value]))}</div>
+    <div class="acts"><button class="btn small ghost" data-act="selshown">Tick all ${shown.filter(c => c.phone).length} shown</button><button class="btn small quiet" data-act="selnone">Untick everyone</button></div>
+    <p class="note" id="selcount" style="margin:6px 0 0"><b>${n} ticked</b>${filtered ? ` · showing ${shown.length} of ${pool.length}` : ''}</p>
+    <details class="dd" id="tagbox" style="margin-top:8px"><summary>Label the ticked people</summary><div class="in"><p class="note" style="margin-top:8px">Labels let you filter next time. Pick from the campaign’s lists.</p>
+      <div class="two2"><label class="f">How you know them<select data-f="thow"><option value="">Leave as is</option>${list('how').map(l => opt(l.value, l.value, F('thow'))).join('')}</select></label><label class="f">Group<select data-f="tgrp"><option value="">Leave as is</option>${list('group').map(l => opt(l.value, l.value, F('tgrp'))).join('')}</select></label></div>
+      <div class="acts"><button class="btn small" data-act="tagsel">Label ${n} ${n === 1 ? 'person' : 'people'}</button></div></div></details></div>
+  <div class="list" id="sendlist">${shown.map(c => `<label class="row" style="cursor:pointer${c.phone ? '' : ';opacity:.55'}"><input type="checkbox" data-sel="${c.id}" ${sel[c.id] && c.phone ? 'checked' : ''} ${c.phone ? '' : 'disabled'} style="width:18px;height:18px;flex:none"><div><div class="nm">${esc(full(c))}</div><div class="ad">${c.phone ? esc([c.neighborhood, c.grp || c.how, rowText(c)].filter(Boolean).join(' · ')) : 'No mobile number saved'}</div></div></label>`).join('') || '<p class="note" style="padding:10px 12px;margin:0">No one matches these filters.</p>'}</div>
+  ${off.length && !filtered ? `<p class="note" id="offnote" style="margin:0">${off.length} not shown: resting, not interested, or already with another supporter.</p>` : ''}
   <div class="acts">${mode === 'each' ? `<button class="btn" data-act="qstart" ${n ? '' : 'disabled'}>Start: ${n} ${n === 1 ? 'text' : 'texts'}</button>`
       : `<a class="btn" id="groupbtn" href="${n ? esc(smsGroup(picked.map(c => c.phone), fill(text, null))) : '#'}" data-act="gopen" ${n > 1 ? '' : 'aria-disabled="true" style="opacity:.5;pointer-events:none"'}>Open group message to ${n}</a>`}<button class="btn quiet" data-act="back">Cancel</button></div>`;
 }
@@ -643,12 +660,20 @@ const ACT = {
       r => `${r.added} added${r.skipped ? ', ' + r.skipped + ' already in your base' : ''}`);
   },
   /* text several */
-  qstart() { const V = S.view, ids = S.base.filter(c => V.sel[c.id] && c.phone && canMsg(c)).map(c => c.id); if (!ids.length) return; V.queue = ids; V.at = 0; V.text = V.text ?? script('hello'); render(); },
-  qnext() { const V = S.view, id = V.queue[V.at]; run(async () => { await API.rpc('log_outreach', { p_contacts: [id], p_channel: 'text', p_kind: 'hello' }); V.at++; }); },
+  qstart() { const V = S.view, ids = sendPicked(V).map(c => c.id); if (!ids.length) return; V.queue = ids; V.at = 0; V.sent = 0; V.text = V.text ?? script('hello'); render(); },
+  qnext() { const V = S.view, id = V.queue[V.at]; run(async () => { const r = await API.rpc('log_outreach', { p_contacts: [id], p_channel: 'text', p_kind: 'hello' }); if (r[0] && r[0].result === 'sent') V.sent = (V.sent || 0) + 1; V.at++; }); },
+  qnextopen() { ACT.qnext(); },      /* the link itself opens the next person's text; this records the one just sent */
+  selshown() { const V = S.view; sendShown(V).forEach(c => { if (c.phone) V.sel[c.id] = true; }); S.keepScroll = true; render(); },
+  selnone() { S.view.sel = {}; S.keepScroll = true; render(); },
+  tagsel() {
+    const V = S.view, ids = sendPicked(V).map(c => c.id), p = {}; if (F('thow')) p.how = F('thow'); if (F('tgrp')) p.grp = F('tgrp');
+    if (!ids.length) return toast('Tick the people to label first'); if (!p.how && !p.grp) return toast('Pick a label');
+    run(async () => { for (const id of ids) await API.rpc('update_contact', { p_contact: id, p }); delete S.form.thow; delete S.form.tgrp; S.keepScroll = true; }, `Labeled ${ids.length} ${ids.length === 1 ? 'person' : 'people'}`);
+  },
   qskip() { S.view.at++; render(); },
   gopen() { setTimeout(() => { if (S.view && S.view.v === 'send') { S.view.groupSent = true; render(); } }, 400); },
   gnot() { S.view.groupSent = false; render(); },
-  gsent() { const V = S.view, ids = S.base.filter(c => V.sel[c.id] && c.phone && canMsg(c)).map(c => c.id); run(async () => { await API.rpc('log_outreach', { p_contacts: ids, p_channel: 'group', p_kind: 'hello' }); S.view = null; S.tab = 'base'; }, 'Recorded for ' + ids.length + ' people'); }
+  gsent() { const V = S.view, ids = sendPicked(V).map(c => c.id).slice(0, 50); run(async () => { await API.rpc('log_outreach', { p_contacts: ids, p_channel: 'group', p_kind: 'hello' }); S.view = null; S.tab = 'base'; }, 'Recorded for ' + ids.length + ' people'); }
 };
 
 document.addEventListener('click', e => {
@@ -706,6 +731,7 @@ document.addEventListener('change', e => {
   if (d.updt) upd(V.id, { [d.updt]: el.value });
   if ('news' in d) upd(V.id, { newsletter_ok: el.checked });
   if (d.sel) { V.sel[d.sel] = el.checked; S.keepScroll = true; render(); }
+  if (d.sf) { V[d.sf] = el.value; S.keepScroll = true; render(); }
   if (d.bulk) { V.rows[+d.bulk].on = el.checked; S.keepScroll = true; render(); }
   if (el.id === 'kitfiles') { S.kitPick = [...el.files]; const n = $('#kitpicked'); if (n) n.textContent = S.kitPick.length ? S.kitPick.length + ' chosen' : ''; }
   if (el.id === 'voterfile' && el.files[0]) {
