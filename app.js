@@ -99,6 +99,7 @@ async function boot() {
 async function refresh() {
   const r = await API.rpc('me');
   S.state = r.state; S.me = r.me || null; S.staff = !!r.staff; S.points = r.points || 0;
+  if (S.state === 'none' && store.get(JOIN_KEY)) S.join = await API.rpc('join_info', { p_code: store.get(JOIN_KEY) }).catch(() => null);
   if (S.state !== 'approved') return;
   if (S.tour === undefined) { let v = null; try { v = localStorage.getItem('tb_tour'); } catch (e) { v = 'done'; } S.tour = v === null ? 0 : null; }   // a first visit starts the launch guide; after that it waits on the Me page
   store.set(JOIN_KEY, null);
@@ -177,7 +178,7 @@ function page() {
   if (S.state === 'error') return `<div class="card"><h3>TouchBase could not load</h3><p>${esc(S.err || '')}</p><div class="acts"><button class="btn" data-act="reload">Try again</button></div></div>`;
   if (S.state === 'out') return pSignIn();
   if (S.state === 'none') return pJoin();
-  if (S.state === 'pending') return gate('You are on the list', `Thanks, ${esc(S.me.first_name)}. The campaign approves each person by hand. You will be able to sign in here once you are approved.`);
+  if (S.state === 'pending') return gate('You are on the list', `Thanks, ${esc(S.me.first_name)}. The campaign reviews each request by hand. You will get an email once it has been reviewed, and you can sign in here once you are approved.`);
   if (S.state === 'paused') return gate('Your access is paused', 'The campaign has paused your TouchBase access. Reach out to the campaign if you think this is a mistake.');
   if (S.state === 'removed') return gate('Your access has ended', 'Your TouchBase access is no longer active.');
   if (S.view) return ({ person: pPerson, add: pAdd, send: pSend, bulk: pBulk, hub: pHub })[S.view.v]();
@@ -197,10 +198,17 @@ function pSignIn() {
 function pJoin() {
   const code = store.get(JOIN_KEY);
   if (!code) return gate('TouchBase is by invitation', 'This email is not on the campaign\'s list yet. Ask the supporter who told you about TouchBase for their personal link, or ask the campaign to add you.');
-  return `<div class="card"><h3>Ask to join</h3><p>A supporter invited you. Tell the campaign who you are and they will approve you.</p>
-  <div class="two2"><label class="f">First name<input type="text" data-f="jfirst" value="${esc(F('jfirst'))}"></label><label class="f">Last name<input type="text" data-f="jlast" value="${esc(F('jlast'))}"></label></div>
-  <label class="f">Mobile number<input type="tel" data-f="jphone" value="${esc(F('jphone'))}"></label>
-  <label class="f">Your neighborhood<input type="text" data-f="jteam" value="${esc(F('jteam'))}" placeholder="For example, Petworth"></label>
+  const J = S.join;
+  if (J && J.ok === false) return gate('This link is no longer active', 'Ask the supporter who sent it for their current personal link, or ask the campaign to add you.');
+  const teams = (J && J.teams) || [], rules = (J && J.rules) || [];
+  return `<div class="card" id="joincard"><h3>Ask to join TouchBase</h3><p>${J && J.inviter ? esc(J.inviter) + ' invited you.' : 'A supporter invited you.'} The campaign reviews each request before anyone gets in, and emails you either way.</p>
+  <div class="two2"><label class="f">First name<input type="text" data-f="jfirst" value="${esc(F('jfirst'))}" autocomplete="given-name"></label><label class="f">Last name<input type="text" data-f="jlast" value="${esc(F('jlast'))}" autocomplete="family-name"></label></div>
+  <label class="f">Mobile number<input type="tel" data-f="jphone" value="${esc(F('jphone'))}" autocomplete="tel"></label>
+  <label class="f">Street address where you are registered to vote<input type="text" data-f="jaddr" value="${esc(F('jaddr'))}" placeholder="For example, 410 Quincy St NW" autocomplete="street-address"></label>
+  <p class="note">The campaign uses your name and address to confirm you are a registered DC voter. You do not have to live in Ward 4. Only campaign staff see your address.</p>
+  <label class="f">Neighborhood team<select data-f="jteam"><option value="">I live outside Ward 4, or I am not sure</option>${teams.map(t => opt(t, t, F('jteam'))).join('')}</select></label>
+  ${rules.length ? `<h3 style="margin-top:14px">The campaign's rules for supporters</h3><ol id="jrules" style="margin:6px 0 0 18px;padding:0">${rules.map(r => `<li style="margin-top:4px">${esc(r)}</li>`).join('')}</ol>` : ''}
+  <label class="cb" style="margin-top:10px"><input type="checkbox" data-f="jagree" ${F('jagree') ? 'checked' : ''}> I agree to follow these rules</label>
   <div class="acts"><button class="btn" data-act="join">Ask to join</button><button class="btn quiet" data-act="signout">Sign out</button></div></div>`;
 }
 
@@ -548,8 +556,8 @@ function pMe() {
 
 /* ---------- staff hub ---------- */
 async function loadHub() {
-  const [over, people, outreach, voters, cal] = await Promise.all([API.rpc('hub_overview'), API.list('supporters'), API.rpc('staff_outreach', { p_limit: 200 }), API.rpc('staff_voters_status', { p_recheck: false }), API.rpc('staff_calendar').catch(() => ({}))]);
-  S.hub = { over, people: people.sort((a, b) => a.last_name.localeCompare(b.last_name)), outreach, voters, cal: cal || {} };
+  const [over, people, outreach, voters, cal, vet] = await Promise.all([API.rpc('hub_overview'), API.list('supporters'), API.rpc('staff_outreach', { p_limit: 200 }), API.rpc('staff_voters_status', { p_recheck: false }), API.rpc('staff_calendar').catch(() => ({})), API.rpc('staff_vetting').catch(() => ({}))]);
+  S.hub = { over, people: people.sort((a, b) => a.last_name.localeCompare(b.last_name)), outreach, voters, cal: cal || {}, vet: vet || {} };
 }
 function pHub() {
   const H = S.hub, sec = S.view.sec || 'over';
@@ -564,12 +572,13 @@ function pHub() {
   }
   if (sec === 'people') {
     const pend = H.people.filter(p => p.status === 'pending');
-    return tabs + `${pend.length ? `<div class="card" id="pending"><h3>Waiting for approval</h3>${pend.map(p => `<div class="linkrow"><span>${esc(p.first_name + ' ' + p.last_name)}<small>${esc(p.email)} · ${esc(tname(p.team_id))}</small></span><button class="btn small" data-status="approved" data-sid="${p.id}">Approve</button><button class="btn small ghost" data-status="removed" data-sid="${p.id}">Decline</button></div>`).join('')}</div>` : ''}
+    return tabs + `${pend.length ? `<div class="card" id="pending"><h3>Waiting for approval</h3><p>Each person asked to join through a supporter's link and agreed to the rules. They are emailed when you approve or decline.</p>${pend.map(p => applicant(p, tname)).join('')}</div>` : ''}
     <div class="card"><h3>Add a supporter</h3><p>They sign in with this email. No password.</p><div class="two2"><label class="f">First name<input type="text" data-f="hfirst" value="${esc(F('hfirst'))}"></label><label class="f">Last name<input type="text" data-f="hlast" value="${esc(F('hlast'))}"></label></div>
     <div class="two2"><label class="f">Email<input type="email" data-f="hemail" value="${esc(F('hemail'))}"></label><label class="f">Neighborhood team<select data-f="hteam"><option value="">None</option>${S.teams.map(t => opt(t.name, t.name, F('hteam'))).join('')}</select></label></div>
     ${mailOn() ? `<label class="cb" id="hwelc"><input type="checkbox" data-f="hwelcome" ${S.form.hwelcome === false ? '' : 'checked'}> Email them a welcome with how to sign in</label>` : '<p class="note" id="hwelc">Email sending is not connected, so nobody is told automatically. Let them know they can sign in.</p>'}
     <div class="acts"><button class="btn" data-act="hadd">Add and approve</button></div></div>
-    <div class="card scroll"><p class="note" style="margin:0 0 6px">Tap a name to edit, remove or delete that person.</p><table class="t" id="ptable"><tr><th>Name</th><th>Email</th><th>Team</th><th>Role</th><th>Status</th><th>Last active</th><th></th></tr>${H.people.filter(p => p.status !== 'pending').map(p => `<tr><td>${p.role === 'supporter' || S.me.role === 'admin' ? `<button class="namebtn" data-act="pedit" data-id="${p.id}" title="Edit">${esc(p.first_name + ' ' + p.last_name)}</button>` : esc(p.first_name + ' ' + p.last_name)}</td><td>${esc(p.email)}</td><td>${esc(tname(p.team_id))}</td><td>${esc(p.role)}</td><td>${esc(p.status)}</td><td>${p.user_id ? esc(day(p.last_active_at)) : 'Not signed in yet'}</td><td class="rowacts">${p.role === 'supporter' || S.me.role === 'admin' ? `<button class="btn small ghost" data-act="pedit" data-id="${p.id}">Edit</button>` : ''}${p.id === S.me.id ? '' : p.status === 'approved' ? `<button class="btn small ghost" data-status="paused" data-sid="${p.id}">Pause</button>` : `<button class="btn small ghost" data-status="approved" data-sid="${p.id}">${p.status === 'removed' ? 'Restore' : 'Resume'}</button>`}</td></tr>${S.pEdit === p.id ? personEdit(p) : ''}`).join('')}</table></div>`;
+    ${S.me.role === 'admin' ? rulesCard() : ''}
+    <div class="card scroll"><p class="note" style="margin:0 0 6px">Tap a name to edit, remove or delete that person.</p><table class="t" id="ptable"><tr><th>Name</th><th>Email</th><th>Team</th><th>Voter</th><th>Role</th><th>Status</th><th>Last active</th><th></th></tr>${H.people.filter(p => p.status !== 'pending').map(p => `<tr><td>${p.role === 'supporter' || S.me.role === 'admin' ? `<button class="namebtn" data-act="pedit" data-id="${p.id}" title="Edit">${esc(p.first_name + ' ' + p.last_name)}</button>` : esc(p.first_name + ' ' + p.last_name)}</td><td>${esc(p.email)}</td><td>${esc(tname(p.team_id))}</td><td>${esc(VLABEL[vetOf(p).status || 'unverified'])}</td><td>${esc(p.role)}</td><td>${esc(p.status)}</td><td>${p.user_id ? esc(day(p.last_active_at)) : 'Not signed in yet'}</td><td class="rowacts">${p.role === 'supporter' || S.me.role === 'admin' ? `<button class="btn small ghost" data-act="pedit" data-id="${p.id}">Edit</button>` : ''}${p.id === S.me.id ? '' : p.status === 'approved' ? `<button class="btn small ghost" data-status="paused" data-sid="${p.id}">Pause</button>` : `<button class="btn small ghost" data-status="approved" data-sid="${p.id}">${p.status === 'removed' ? 'Restore' : 'Resume'}</button>`}</td></tr>${S.pEdit === p.id ? personEdit(p) : ''}`).join('')}</table></div>`;
   }
   if (sec === 'outreach') return tabs + `<div class="card scroll"><table class="t" id="otable"><tr><th>When</th><th>Supporter</th><th>Person</th><th>Voter record</th><th>How</th><th>Reply</th><th>Status</th><th>With now</th></tr>${H.outreach.map(o => `<tr><td>${esc(day(o.at))}</td><td>${esc(o.supporter)}</td><td>${esc(o.contact || 'Removed from list')}</td><td>${esc(o.crm_key || 'Not matched')}</td><td>${esc(o.offline ? 'Talked · ' : '')}${esc(VIA[o.channel] || o.channel)}${o.bulk ? ' (several)' : ''}</td><td>${o.replied_at ? 'Replied' : 'No reply'}</td><td>${o.hold ? 'Resting' : ''}</td><td>${esc(o.holder || '')}</td></tr>`).join('') || '<tr><td colspan="8">No outreach yet.</td></tr>'}</table></div>`;
   if (sec === 'kits') return tabs + `<div class="card" id="kitform"><h3>New post template</h3><p>A caption and up to 10 pictures for supporters to post. On Share, supporters pick from the templates showing here, newest first. They get the caption on their clipboard and the pictures in their photos in one tap. Anyone with a picture's web address can open it, so upload only what is meant to be public.</p>
@@ -628,6 +637,43 @@ function hubAttention(H) {
     ${fresh.length ? `<p style="margin-top:${hosts.length ? 8 : 0}px"><b>${fresh.length}</b> ${fresh.length === 1 ? 'sign-up' : 'sign-ups'} in the last 7 days.</p>${fresh.slice(0, 6).map(x => `<div class="linkrow"><span>${esc(who(x.supporter_id))}<small>${esc(act(x.action_id))} · signed up ${esc(day(x.at))}</small></span></div>`).join('')}<div class="acts"><button class="btn small ghost" data-hsec="actions">Open Actions to confirm who came</button></div>` : ''}</div>`;
 }
 /* the campaign calendar: connected once by an admin with the calendar's private iCal link, then read every 15 minutes */
+const VLABEL = { ward4: 'Ward 4 voter', dc_other: 'Non-Ward 4 DC registered voter', unverified: 'Not verified' };
+const vetOf = p => ((S.hub || {}).vet || {})[p.id] || {};
+const voterLine = v => [v.neighborhood, v.address, v.precinct ? 'Precinct ' + v.precinct : ''].filter(Boolean).join(' · ');
+function voterNow(p) { const V = vetOf(p), st = V.status || 'unverified'; return st === 'ward4' && V.voter ? 'w:' + V.voter.ref : st === 'dc_other' ? 'dc_other' : 'unverified'; }
+function voterVal(p, key) {   // what the picker shows: what staff chose, else what is saved, else the one voter whose house number matches
+  if (S.form[key] !== undefined) return S.form[key];
+  const V = vetOf(p), same = (V.matches || []).filter(m => m.same_address);
+  return voterNow(p) === 'unverified' && same.length === 1 ? 'w:' + same[0].ref : voterNow(p);
+}
+function voterSelect(p, key) {
+  const V = vetOf(p), cur = (V.status === 'ward4' && V.voter) || null, o = [];
+  if (cur) o.push(['w:' + cur.ref, 'Ward 4 registered voter: ' + voterLine(cur)]);
+  (V.matches || []).filter(m => !cur || m.ref !== cur.ref).forEach(m => o.push(['w:' + m.ref, 'Ward 4 registered voter: ' + voterLine(m) + (m.same_address ? ' (same house number)' : '')]));
+  o.push(['dc_other', 'Non-Ward 4 DC registered voter'], ['unverified', 'Not verified']);
+  return `<select data-f="${key}">${o.map(([v, l]) => opt(v, l, voterVal(p, key))).join('')}</select>`;
+}
+async function saveVoter(p, key) {
+  const val = voterVal(p, key); if (val === voterNow(p)) return;
+  await API.rpc('staff_set_voter', val.startsWith('w:') ? { p_supporter: p.id, p_status: 'ward4', p_ref: val.slice(2) } : { p_supporter: p.id, p_status: val });
+}
+const voterNote = p => { const V = vetOf(p), n = (V.matches || []).length;
+  return V.status === 'ward4' || V.status === 'dc_other' ? '' : (n ? `${n} ${n === 1 ? 'person' : 'people'} on the Ward 4 voter list ${n === 1 ? 'has' : 'have'} this name.` : 'Nobody on the Ward 4 voter list has this name.') + ' TouchBase holds only the Ward 4 list, so a voter registered elsewhere in DC has to be checked with the Board of Elections.'; };
+function applicant(p, tname) {
+  const V = vetOf(p), inv = ((S.hub || {}).people || []).find(x => x.id === p.invited_by), ask = S.pDecl === p.id;
+  return `<div class="appl" data-appl="${p.id}"><div><b>${esc(p.first_name + ' ' + p.last_name)}</b><small> · ${esc(p.email)}${p.phone ? ' · ' + esc(p.phone.replace(/(\d{3})(\d{3})(\d{4})/, '$1-$2-$3')) : ''}</small></div>
+    <small>${V.address ? 'Address given: ' + esc(V.address) : 'No address given'}${inv ? ' · Invited by ' + esc(inv.first_name + ' ' + inv.last_name) : ''}${tname(p.team_id) ? ' · Team ' + esc(tname(p.team_id)) : ''}</small>
+    <label class="f">Voter registration${voterSelect(p, 'vs_' + p.id)}</label><p class="note">${voterNote(p)}</p>
+    <div class="acts">${ask ? `<span><b>Decline ${esc(p.first_name)}?</b> They get a short, polite email.</span><button class="btn small" data-act="pdeclyes" data-id="${p.id}">Yes, decline</button><button class="btn small ghost" data-act="pdeclno">Keep waiting</button>`
+      : `<button class="btn small" data-act="papprove" data-id="${p.id}">Approve</button><button class="btn small ghost" data-act="pdecl" data-id="${p.id}">Decline</button>`}</div></div>`;
+}
+function rulesCard() {
+  const rules = ((cfg('conduct') || {}).rules) || [];
+  return `<div class="card"><details class="dd" id="rulesed"><summary>Rules supporters agree to (${rules.length})</summary><div class="in">
+    <p>People asking to join see these and tick a box to agree. They also go out in the welcome and approval emails. One rule per line.</p>
+    <textarea data-f="rulestx" rows="${Math.max(6, rules.length + 2)}" style="width:100%">${esc(S.form.rulestx !== undefined ? S.form.rulestx : rules.join('\n'))}</textarea>
+    <div class="acts"><button class="btn small" data-act="rsave">Save the rules</button></div></div></details></div>`;
+}
 const mailOn = () => { const M = ((S.hub || {}).cal || {}).mail || {}; return !!(M.key && M.from); };
 function personEdit(p) {
   const admin = S.me.role === 'admin', self = p.id === S.me.id, E = (k, d) => S.form['pe_' + k] !== undefined ? S.form['pe_' + k] : d;
@@ -637,10 +683,12 @@ function personEdit(p) {
       ${p.status === 'removed' ? `<button class="btn small ghost" data-status="approved" data-sid="${p.id}">Restore access</button>` : `<button class="btn small ghost" data-status="removed" data-sid="${p.id}">Remove</button>`}
       ${p.user_id ? '' : S.pDel === p.id ? `<span id="pdelask"><b>Delete ${full} for good?</b> This cannot be undone.</span><button class="btn small" data-act="pdelyes">Yes, delete</button><button class="btn small ghost" data-act="pdelno">Keep</button>` : '<button class="btn small ghost" data-act="pdel">Delete</button>'}</div>
     <p class="note">${p.welcomed_at ? 'Welcome email sent ' + esc(day(p.welcomed_at)) + '. ' : ''}<b>Remove</b> ends their access and keeps their record; it can be restored. ${p.user_id ? 'Someone who has signed in cannot be deleted, so the outreach record stays whole.' : '<b>Delete</b> erases someone added by mistake. It is only offered while they have never signed in.'}</p>`;
-  return `<tr id="pedit"><td colspan="7"><div class="in">
+  return `<tr id="pedit"><td colspan="8"><div class="in">
     <div class="two2"><label class="f">First name<input type="text" data-f="pe_first" value="${esc(E('first', p.first_name))}"></label><label class="f">Last name<input type="text" data-f="pe_last" value="${esc(E('last', p.last_name))}"></label></div>
     <div class="two2"><label class="f">Email<input type="email" data-f="pe_email" value="${esc(E('email', p.email))}"${self ? ' disabled' : ''}></label><label class="f">Neighborhood team<select data-f="pe_team"><option value="">None</option>${S.teams.map(t => opt(t.name, t.name, E('team', team))).join('')}</select></label></div>
     ${admin && !self ? `<label class="f">Role<select data-f="pe_role">${[['supporter', 'Supporter'], ['staff', 'Staff: can use the Staff hub'], ['admin', 'Admin: staff, plus settings, roles and calendars']].map(([v, l]) => opt(v, l, E('role', p.role))).join('')}</select></label>` : ''}
+    <label class="f">Voter registration${voterSelect(p, 'pe_voter')}</label>
+    <p class="note">${vetOf(p).address ? 'Address given: ' + esc(vetOf(p).address) + '. ' : ''}${voterNote(p)}</p>
     <p class="note">${self ? 'Another admin changes your own email and role.' : p.user_id ? 'If you change the email, they sign in with the new address from then on. Their list and points stay with them.' : 'They sign in with this email.'}</p>
     <div class="acts"><button class="btn small" data-act="psave">Save changes</button><button class="btn small ghost" data-act="pcancel">Cancel</button></div>${more}</div></td></tr>`;
 }
@@ -722,7 +770,8 @@ const ACT = {
   async signout() { await API.signOut(); S.state = 'out'; S.me = null; S.view = null; S.sentTo = ''; render(); },
   join() {
     if (!F('jfirst') || !F('jlast')) return toast('Enter your first and last name');
-    run(() => API.rpc('request_access', { p_first: F('jfirst'), p_last: F('jlast'), p_phone: F('jphone'), p_team: F('jteam'), p_code: store.get(JOIN_KEY) }));
+    if (!F('jagree')) return toast('Tick the box to agree to the rules');
+    run(() => API.rpc('request_access', { p_first: F('jfirst'), p_last: F('jlast'), p_phone: F('jphone'), p_team: F('jteam') || '', p_code: store.get(JOIN_KEY), p_address: F('jaddr'), p_agree: !!F('jagree') }));
   },
   add() { S.look = null; delete S.form.ahood; delete S.form.aref; S.form.asrc = ''; S.view = { v: 'add' }; render(); },
   addq() { const t = S.q.trim().split(/\s+/); S.form.afirst = t.shift() || ''; S.form.alast = t.join(' '); S.form.asrc = ''; delete S.form.ahood; delete S.form.aref; S.look = null; S.q = ''; S.view = { v: 'add' }; render(); if (S.form.afirst.length > 1 && S.form.alast.length > 1) ACT.lookup(); },
@@ -803,16 +852,28 @@ const ACT = {
   },
   pedit(el) {
     const p = ((S.hub || {}).people || []).find(x => x.id === el.dataset.id); if (!p) return;
-    S.pEdit = p.id; S.pDel = null; ['first', 'last', 'email', 'team', 'role'].forEach(k => delete S.form['pe_' + k]); S.keepScroll = true; render();
+    S.pEdit = p.id; S.pDel = null; ['first', 'last', 'email', 'team', 'role', 'voter'].forEach(k => delete S.form['pe_' + k]); S.keepScroll = true; render();
   },
   pcancel() { S.pEdit = null; S.pDel = null; S.keepScroll = true; render(); },
+  papprove(el) {
+    const p = ((S.hub || {}).people || []).find(x => x.id === el.dataset.id); if (!p) return;
+    run(async () => { await saveVoter(p, 'vs_' + p.id); await API.rpc('staff_set_status', { p_supporter: p.id, p_status: 'approved' }); delete S.form['vs_' + p.id]; S.keepScroll = true; },
+      mailOn() ? 'Approved. They are being emailed how to sign in.' : 'Approved. Email is not connected, so let them know.');
+  },
+  pdecl(el) { S.pDecl = el.dataset.id; S.keepScroll = true; render(); },
+  pdeclno() { S.pDecl = null; S.keepScroll = true; render(); },
+  pdeclyes(el) {
+    const p = ((S.hub || {}).people || []).find(x => x.id === el.dataset.id); if (!p) return;
+    run(async () => { await saveVoter(p, 'vs_' + p.id); await API.rpc('staff_set_status', { p_supporter: p.id, p_status: 'removed' }); S.pDecl = null; S.keepScroll = true; }, mailOn() ? 'Declined. They are being emailed.' : 'Declined.');
+  },
+  rsave() { run(async () => { await API.rpc('staff_set_rules', { p: String(S.form.rulestx !== undefined ? S.form.rulestx : '').split('\n') }); delete S.form.rulestx; S.keepScroll = true; }, 'Rules saved'); },
   psave() {
     const p = ((S.hub || {}).people || []).find(x => x.id === S.pEdit); if (!p) return;
     const self = p.id === S.me.id, V = (k, d) => S.form['pe_' + k] !== undefined ? S.form['pe_' + k] : d;
     const q = { first_name: V('first', p.first_name), last_name: V('last', p.last_name), team: V('team', (S.teams.find(t => t.id === p.team_id) || {}).name || '') };
     if (!self) q.email = V('email', p.email);
     if (!self && S.me.role === 'admin') q.role = V('role', p.role);
-    run(async () => { await API.rpc('staff_update_supporter', { p_supporter: p.id, p: q }); S.pEdit = null; S.keepScroll = true; }, 'Saved');
+    run(async () => { await API.rpc('staff_update_supporter', { p_supporter: p.id, p: q }); await saveVoter(p, 'pe_voter'); S.pEdit = null; S.keepScroll = true; }, 'Saved');
   },
   pwelcome() { S.keepScroll = true; run(() => API.rpc('staff_send_welcome', { p_supporter: S.pEdit }), 'A welcome email is on its way to them.'); },
   pdel() { S.pDel = S.pEdit; S.keepScroll = true; render(); },
