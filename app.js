@@ -395,13 +395,13 @@ function pMe() {
 
 /* ---------- staff hub ---------- */
 async function loadHub() {
-  const [over, people, outreach] = await Promise.all([API.rpc('hub_overview'), API.list('supporters'), API.rpc('staff_outreach', { p_limit: 200 })]);
-  S.hub = { over, people: people.sort((a, b) => a.last_name.localeCompare(b.last_name)), outreach };
+  const [over, people, outreach, voters] = await Promise.all([API.rpc('hub_overview'), API.list('supporters'), API.rpc('staff_outreach', { p_limit: 200 }), API.rpc('staff_voters_status', { p_recheck: false })]);
+  S.hub = { over, people: people.sort((a, b) => a.last_name.localeCompare(b.last_name)), outreach, voters };
 }
 function pHub() {
   const H = S.hub, sec = S.view.sec || 'over';
   if (!H) return `<p class="spin">Loading…</p>`;
-  const tabs = `<h2>Staff hub</h2><div class="hubnav">${[['over', 'Overview'], ['people', 'Supporters'], ['outreach', 'Outreach record'], ['actions', 'Actions']].map(([k, l]) => `<button class="chip${sec === k ? ' on' : ''}" data-hsec="${k}">${l}</button>`).join('')}</div>`;
+  const tabs = `<h2>Staff hub</h2><div class="hubnav">${[['over', 'Overview'], ['people', 'Supporters'], ['outreach', 'Outreach record'], ['actions', 'Actions'], ['voters', 'Voter list']].map(([k, l]) => `<button class="chip${sec === k ? ' on' : ''}" data-hsec="${k}">${l}</button>`).join('')}</div>`;
   const tname = id => (S.teams.find(t => t.id === id) || {}).name || '';
   if (sec === 'over') {
     const o = H.over, t = (n, l) => `<div class="tile"><b>${n}</b><span>${l}</span></div>`;
@@ -418,6 +418,15 @@ function pHub() {
     <div class="card scroll"><table class="t" id="ptable"><tr><th>Name</th><th>Email</th><th>Team</th><th>Role</th><th>Status</th><th>Last active</th><th></th></tr>${H.people.filter(p => p.status !== 'pending').map(p => `<tr><td>${esc(p.first_name + ' ' + p.last_name)}</td><td>${esc(p.email)}</td><td>${esc(tname(p.team_id))}</td><td>${esc(p.role)}</td><td>${esc(p.status)}</td><td>${p.user_id ? esc(day(p.last_active_at)) : 'Not signed in yet'}</td><td>${p.id === S.me.id ? '' : p.status === 'approved' ? `<button class="btn small ghost" data-status="paused" data-sid="${p.id}">Pause</button>` : `<button class="btn small ghost" data-status="approved" data-sid="${p.id}">Resume</button>`}</td></tr>`).join('')}</table></div>`;
   }
   if (sec === 'outreach') return tabs + `<div class="card scroll"><table class="t" id="otable"><tr><th>When</th><th>Supporter</th><th>Person</th><th>Voter record</th><th>How</th><th>Reply</th><th>Status</th><th>With now</th></tr>${H.outreach.map(o => `<tr><td>${esc(day(o.at))}</td><td>${esc(o.supporter)}</td><td>${esc(o.contact || 'Removed from list')}</td><td>${esc(o.crm_key || 'Not matched')}</td><td>${esc(o.offline ? 'Talked · ' : '')}${esc(VIA[o.channel] || o.channel)}${o.bulk ? ' (several)' : ''}</td><td>${o.replied_at ? 'Replied' : 'No reply'}</td><td>${o.hold ? 'Resting' : ''}</td><td>${esc(o.holder || '')}</td></tr>`).join('') || '<tr><td colspan="8">No outreach yet.</td></tr>'}</table></div>`;
+  if (sec === 'voters') {
+    const vs = H.voters || {}, L = S.vload;
+    return tabs + `<div class="card" id="vcard"><h3>Ward 4 voter list</h3><p><b id="vcount">${(vs.voters || 0).toLocaleString('en-US')}</b> voters loaded${vs.voters ? ` · ${vs.neighborhoods} neighborhoods · ${(vs.usually || 0).toLocaleString('en-US')} usually vote` : ''}.</p>
+    <p>This is what TouchBase checks names against. It holds a name, neighborhood, precinct and whether the person usually votes. No addresses.</p>
+    ${S.me.role !== 'admin' ? '<p class="note">Only an admin can load the voter list.</p>' : L && L.busy ? `<p id="vprog"><b>Loading… ${L.done.toLocaleString('en-US')} of ${L.total.toLocaleString('en-US')}</b></p><p class="note">Keep this page open until it finishes.</p>`
+        : `<div class="acts"><label class="btn">Choose the voter file<input type="file" id="voterfile" accept=".csv,text/csv" hidden></label></div>
+    ${L && L.err ? `<p class="err">${esc(L.err)}</p>` : ''}${L && L.msg ? `<p id="vdone"><b>${esc(L.msg)}</b></p>` : ''}
+    <p class="note" style="margin-top:8px">Get the file from the Supporter CRM: TouchBase Hub, Rules and settings, “Voter list for the TouchBase app”, Save the voter file. Loading it again updates people who changed and adds new ones. Delete the file from your computer afterwards.</p>`}</div>`;
+  }
   const kinds = Object.entries(ATYPES);
   return tabs + `<div class="card"><h3>Add an action</h3><label class="f">Title<input type="text" data-f="ntitle" value="${esc(F('ntitle'))}"></label>
     <div class="two2"><label class="f">Kind<select data-f="nkind">${kinds.map(([k, l]) => opt(k, l, F('nkind') || 'mg')).join('')}</select></label><label class="f">Starts<input type="datetime-local" data-f="nstart" value="${esc(F('nstart'))}"></label></div>
@@ -432,6 +441,24 @@ function pHub() {
     ${su.map(s => { const p = H.people.find(x => x.id === s.supporter_id) || {}; return `<div class="linkrow"><span>${esc((p.first_name || '') + ' ' + (p.last_name || ''))}<small>${esc(s.status)}</small></span><button class="btn small" data-confirm="${a.id}" data-sid="${s.supporter_id}" data-came="1">Came</button><button class="btn small ghost" data-confirm="${a.id}" data-sid="${s.supporter_id}" data-came="0">Missed</button></div>`; }).join('') || '<p class="note">No sign-ups yet.</p>'}
     <div class="acts"><button class="btn small ghost" data-publish="${a.id}" data-to="${a.published ? 0 : 1}">${a.published ? 'Hide' : 'Publish'}</button></div></div>`;
   }).join('')}`;
+}
+
+/* load the voter file the Supporter CRM saves: key, first, last, neighborhood, precinct, usually_votes */
+async function loadVoters(text) {
+  const rows = parseDelimited(text), L = S.vload = { busy: false, done: 0, total: 0, err: '', msg: '' };
+  const h = (rows[0] || []).map(x => x.trim().toLowerCase()), want = ['key', 'first', 'last', 'neighborhood', 'precinct', 'usually_votes'], ix = want.map(w => h.indexOf(w));
+  if (ix.some(i => i < 0) || h.some(x => /addr|street|phone|email|party|birth|dob/.test(x))) { L.err = 'That is not the voter file from the Supporter CRM. It must have exactly these columns: ' + want.join(', ') + '.'; return render(); }
+  const all = rows.slice(1).map(r => ({ k: r[ix[0]], f: r[ix[1]], l: r[ix[2]], n: r[ix[3]], p: r[ix[4]], u: /^(1|true|y|yes)$/i.test(String(r[ix[5]]).trim()) })).filter(r => r.k && r.f && r.l);
+  if (!all.length) { L.err = 'The file has no voters in it.'; return render(); }
+  L.busy = true; L.total = all.length; render();
+  try {
+    for (let i = 0; i < all.length; i += 2000) { await API.rpc('staff_load_voters', { p: all.slice(i, i + 2000) }); L.done = Math.min(all.length, i + 2000); if (S.view && S.view.sec === 'voters') render(); }
+    const st = await API.rpc('staff_voters_status', { p_recheck: true });
+    if (S.hub) S.hub.voters = st;
+    L.msg = `Done. ${st.voters.toLocaleString('en-US')} voters are loaded${st.rechecked ? `, and ${st.rechecked} people on supporters' lists were checked again` : ''}.`;
+    await refresh();
+  } catch (e) { L.err = 'Stopped after ' + L.done.toLocaleString('en-US') + ' voters: ' + e.message + ' You can load the same file again; nothing is doubled.'; }
+  L.busy = false; render();
 }
 
 /* ---------- actions ---------- */
@@ -549,6 +576,11 @@ document.addEventListener('change', e => {
   if ('news' in d) upd(V.id, { newsletter_ok: el.checked });
   if (d.sel) { V.sel[d.sel] = el.checked; S.keepScroll = true; render(); }
   if (d.bulk) { V.rows[+d.bulk].on = el.checked; S.keepScroll = true; render(); }
+  if (el.id === 'voterfile' && el.files[0]) {
+    const rd = new FileReader();
+    rd.onload = () => loadVoters(String(rd.result));
+    rd.readAsText(el.files[0]);
+  }
   if (el.id === 'bulkfile' && el.files[0]) {
     const file = el.files[0], rd = new FileReader();
     rd.onload = async () => {
