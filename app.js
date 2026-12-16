@@ -16,14 +16,16 @@ const API = window.TB_API || (!window.supabase ? null : (() => {
     signIn: async (email, redirect) => need(await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: redirect, shouldCreateUser: true } })),
     signOut: async () => { await sb.auth.signOut(); },
     rpc: async (fn, args) => need(await sb.rpc(fn, args || {})),
-    list: async table => need(await sb.from(table).select('*'))
+    list: async table => need(await sb.from(table).select('*')),
+    upload: async (path, file) => need(await sb.storage.from('share').upload(path, file, { contentType: file.type, cacheControl: '31536000' })),
+    fileUrl: path => CFG.url + '/storage/v1/object/public/share/' + path
   };
 })());
 
 /* ---------- state ---------- */
 const S = {
   state: 'loading', me: null, staff: false, points: 0, tab: 'home', view: null, form: {}, busy: false,
-  base: [], teams: [], lists: [], settings: {}, actions: [], signups: [], pts: [], posts: [],
+  base: [], teams: [], lists: [], settings: {}, actions: [], signups: [], pts: [], posts: [], kits: [], kitFiles: {},
   fold: { rest: true }, q: '', afilter: 'all', sentTo: '', hub: null
 };
 const JOIN_KEY = 'tb_join';
@@ -99,9 +101,10 @@ async function refresh() {
   S.state = r.state; S.me = r.me || null; S.staff = !!r.staff; S.points = r.points || 0;
   if (S.state !== 'approved') return;
   store.set(JOIN_KEY, null);
-  const [base, teams, lists, settings, actions, signups, pts, posts] = await Promise.all([
+  const [base, teams, lists, settings, actions, signups, pts, posts, kits] = await Promise.all([
     API.rpc('my_base'), API.list('teams'), API.list('lists'), API.list('settings'),
-    API.list('actions'), API.list('signups'), API.list('points'), API.list('posts')]);
+    API.list('actions'), API.list('signups'), API.list('points'), API.list('posts'), API.list('share_kits')]);
+  S.kits = kits.sort((a, b) => b.created_at.localeCompare(a.created_at));
   S.base = (base || []).sort((x, y) => x.created_at.localeCompare(y.created_at) || (x.last_name + ' ' + x.first_name).localeCompare(y.last_name + ' ' + y.first_name)); S.teams = teams.sort((a, b) => a.name.localeCompare(b.name));
   S.lists = lists.filter(l => l.active).sort((a, b) => a.ord - b.ord);
   S.settings = Object.fromEntries(settings.map(s => [s.key, s.value]));
@@ -131,6 +134,7 @@ function render() {
   const body = $('#body'), keep = body.scrollTop;
   body.innerHTML = page();
   body.scrollTop = S.keepScroll ? keep : 0; S.keepScroll = false;
+  if (signedIn && !S.view && S.tab === 'share' && F('splat') && curKit() && curKit().images.length) kitFiles(curKit());
 }
 function page() {
   if (S.state === 'loading') return `<p class="spin">Loading…</p>`;
@@ -221,7 +225,7 @@ function baseList() {
     const L = B.filter(c => grpOf(c) === k); if (!L.length) return '';
     const shut = !!S.fold[k] && !q;
     return `<button class="bgrp" id="g-${k}" data-fold="${k}"><b>${label}</b><span>${L.length} · ${sub}</span><span style="margin-left:auto">${shut ? '▸' : '▾'}</span></button>
-    ${shut ? '' : `<div class="list">${L.map(c => `<button class="row${k === 'rest' ? ' off' : ''}" data-person="${c.id}"><div><div class="nm">${esc(full(c))}</div><div class="ad">${esc(c.neighborhood || (c.registered === false ? 'Not on the Ward 4 list' : ''))}</div></div><div class="rt">${rowState(c)}</div></button>`).join('')}</div>`}`;
+    ${shut ? '' : `<div class="list">${L.map(c => `<button class="row${k === 'rest' ? ' off' : ''}" data-person="${c.id}"><div><div class="nm">${esc(full(c))}</div><div class="ad">${esc(c.neighborhood || (c.registered === false ? 'Not found yet · tap to check' : ''))}</div></div><div class="rt">${rowState(c)}</div></button>`).join('')}</div>`}`;
   }).join('');
 }
 function pBase() {
@@ -229,6 +233,7 @@ function pBase() {
   return `<div class="bhead"><h2>My base</h2><span class="cnt" id="bcnt">${B.length} people · ${B.filter(c => c.status !== 'new').length} talked with</span><button class="btn small ghost" data-act="add">${ic('plus')} Add</button></div>
   <input type="search" id="pq" placeholder="Search the people in my base" value="${esc(S.q)}">
   <p class="note bhint" id="bhint" style="margin:0">Tap a name to message one person, or <button class="btn quiet" id="bulkbtn" data-act="send">message several at once</button>.</p>
+  ${B.some(c => c.match_state === 'not_found') ? `<button class="msec" id="tocheck" data-person="${B.find(c => c.match_state === 'not_found').id}"><span><b>${B.filter(c => c.match_state === 'not_found').length} not found on the voter list yet</b><small>Their registration may be under a legal name. Tap to check one.</small></span></button>` : ''}
   <div id="blist" style="display:flex;flex-direction:column;gap:10px">${baseList()}</div>`;
 }
 
@@ -239,7 +244,8 @@ function pPerson() {
   const V = S.view, kind = nextKind(c), msg = V.msg ?? fill(script(kind), c), sec = V.open || 'went', survey = cfg('survey') || [];
   const head = `<div class="card"><h2 style="margin:0 0 6px">${esc(full(c))}</h2><div>${facts(c)}</div>
     <div style="margin-top:6px">${rowState(c)}${c.connected ? ' <span class="pill star">Connected</span>' : ''}</div>
-    ${c.match_state === 'several' ? `<p style="margin:8px 0 0">More than one Ward 4 voter has this name.</p><div class="acts"><button class="btn small" data-act="fixmatch">Find the right ${esc(nm(c))}</button></div>` : ''}</div>`;
+    ${c.match_state === 'several' ? `<p style="margin:8px 0 0">More than one Ward 4 voter has this name.</p><div class="acts"><button class="btn small" data-act="fixmatch">Find the right ${esc(nm(c))}</button></div>` : ''}
+    ${(c.match_state === 'not_found' || c.match_state === 'none') && c.last_name ? `<div id="notfound"><p style="margin:8px 0 0">If ${esc(nm(c))} is registered in Ward 4, the registration may be under a full legal first name or a different last name.</p><div class="acts"><button class="btn small" data-act="fixmatch">Find ${esc(nm(c))} in the voter list</button></div></div>` : ''}</div>`;
   let send;
   if (c.oth) send = `<div class="card" id="othc"><h3>Existing connection</h3><p>${esc(nm(c))} is already in touch with another TouchBase supporter, who reached out first. So no one is contacted twice, ${esc(nm(c))} stays with them for now. ${esc(nm(c))} becomes active on your list if that supporter pauses, stops, or gets no reply.</p></div>`;
   else if (c.interest === 'no') send = `<div class="card"><h3>Not interested</h3><p>You marked ${esc(nm(c))} as not interested, so TouchBase will not suggest messages. You can change this below under “After you talk”.</p></div>`;
@@ -275,8 +281,12 @@ function pPerson() {
 /* ---------- add someone ---------- */
 function pAdd() {
   const online = F('asrc') === 'online', fix = S.view.fix && byId(S.view.fix);
-  if (fix) return `<h2>Which ${esc(full(fix))}?</h2><div class="card" id="fixcard"><p>More than one Ward 4 voter has this name. Pick the right one so the campaign's records line up.</p>${lookBox()}
-    <div class="acts"><button class="btn" data-act="fixsave" ${F('aref') ? '' : 'disabled'}>This is the one</button><button class="btn quiet" data-act="back">Cancel</button></div></div>`;
+  if (fix) return `<h2>Find ${esc(full(fix))} in the voter list</h2><div class="card" id="fixcard">
+    <p>${fix.match_state === 'several' ? 'More than one Ward 4 voter has this name. Pick the right one.' : `Your contact is saved as “${esc(full(fix))}”. Registrations use full legal names, so try the legal first name or another last name.`}</p>
+    <div class="two2"><label class="f">First name<input type="text" data-f="afirst" value="${esc(F('afirst'))}"></label><label class="f">Last name<input type="text" data-f="alast" value="${esc(F('alast'))}"></label></div>
+    ${lookBox()}
+    <div class="acts"><button class="btn" data-act="fixsave" ${F('aref') ? '' : 'disabled'}>This is the one</button><button class="btn quiet" data-act="back">Cancel</button></div>
+    <p class="note" style="margin-top:8px">Your contact keeps the number and details you saved. “${esc(fix.first_name)}” stays as what you call them.</p></div>`;
   return `<h2>Add someone</h2><div class="chips"><button class="chip${online ? '' : ' on'}" data-setf="asrc" data-val="">Someone I know</button><button class="chip${online ? ' on' : ''}" data-setf="asrc" data-val="online">Someone who responded online</button></div>
   <div class="card">
   <div class="two2"><label class="f">First name<input type="text" data-f="afirst" value="${esc(F('afirst'))}"></label><label class="f">Last name<input type="text" data-f="alast" value="${esc(F('alast'))}"></label></div>
@@ -296,7 +306,7 @@ function pAdd() {
 
 function lookBox() {
   const L = S.look || {}, m = L.sel, fix = S.view && S.view.fix;
-  let out = fix ? '' : `<div class="acts" style="margin-top:10px"><button class="btn ghost" data-act="lookup">${ic('check')} Look up in the Ward 4 voter list</button></div>`;
+  let out = `<div class="acts" style="margin-top:10px"><button class="btn ghost" data-act="lookup">${ic('check')} Look up in the Ward 4 voter list</button></div>`;
   if (L.busy) out += `<p class="note" id="lookres">Checking…</p>`;
   else if (L.err) out += `<p class="err" id="lookres">${esc(L.err)}</p>`;
   else if (L.done) out += `<p id="picked" style="margin-top:8px"><b>${esc(vname(m))}</b><br><span class="pill good">Registered in Ward 4</span> <span class="pill">${esc(m.neighborhood || '')}</span>${F('aref') ? '' : '<br><span class="note">You were not sure which one. They are added as registered, and campaign staff will confirm the record.</span>'}</p>`;
@@ -306,8 +316,9 @@ function lookBox() {
   else if (L.step === 'homes') out += `<p id="lookres" style="margin:8px 0 4px"><b>Who else is registered at ${esc(m.first)}’s home?</b> First names and last initials only.</p>
     <div class="list" id="homelist">${L.people.map((x, i) => `<button class="row" data-home="${i}"><div><div class="nm">${esc(others(x.with))}</div><div class="ad">${esc(x.street)}</div></div><div class="rt"><span class="pill blue">Choose</span></div></button>`).join('')}</div>
     <div class="acts"><button class="btn quiet" data-act="cantell">I still cannot tell</button></div>`;
+  else if (L.res && L.res.suggest && !L.res.matches.length) out += `<p class="note" id="lookres" style="margin-top:8px">No close match came up on its own. Type the legal first name, or the last name on their registration, and press Look up.</p>`;
   else if (L.res && !L.res.matches.length) out += `<div id="lookres" style="margin-top:8px"><p style="margin:0 0 4px"><b>No one is registered in Ward 4 under that name.</b></p><p class="note" style="margin:0">That can mean a different spelling, a nickname (try the legal first name, or just its first two letters), a different last name on their registration, or that they are registered outside Ward 4.${fix ? '' : ' You can still add them to your base.'}</p></div>`;
-  else if (L.res) out += `<p class="note" id="lookres" style="margin:8px 0 4px">${L.res.loose ? 'No exact match. These Ward 4 voters have that last name and a similar first name. ' : ''}Tap the right person.${L.res.more ? ' Only the first 10 are shown; type more of the first name to narrow it.' : ''}</p><div class="list" id="looklist">${L.res.matches.map((x, i) => `<button class="row" data-pick="${i}"><div><div class="nm">${esc(vname(x))}</div><div class="ad">Registered in Ward 4 · ${esc(x.neighborhood || '')}${x.n > 1 ? ` · ${x.n} voters with this name there` : ''}</div></div><div class="rt"><span class="pill blue">Choose</span></div></button>`).join('')}</div>`;
+  else if (L.res) out += `<p class="note" id="lookres" style="margin:8px 0 4px">${L.res.suggest ? 'These Ward 4 voters could be the same person. ' : L.res.loose ? 'No exact match. These Ward 4 voters have that last name and a similar first name. ' : ''}Tap the right person.${L.res.more ? ' Only the first 10 are shown; type more of the first name to narrow it.' : ''}</p><div class="list" id="looklist">${L.res.matches.map((x, i) => `<button class="row" data-pick="${i}"><div><div class="nm">${esc(vname(x))}</div><div class="ad">Registered in Ward 4 · ${esc(x.neighborhood || '')}${x.n > 1 ? ` · ${x.n} voters with this name there` : ''}</div></div><div class="rt"><span class="pill blue">Choose</span></div></button>`).join('')}</div>`;
   return out;
 }
 /* the steps after a name is chosen: street, then household, each only if still tied */
@@ -330,10 +341,11 @@ function pBulk() {
     ${V.err ? `<p class="err">${esc(V.err)}</p>` : ''}
     <details class="dd" style="margin-top:10px"><summary>How do I get my contacts file?</summary><div class="in"><p style="margin-top:8px"><b>iPhone:</b> Contacts → Lists → press and hold a list → Export.</p><p><b>Android:</b> Contacts → Organize → Export to file.</p><p class="note">Menu names vary a little by phone.</p></div></details>
     <p class="note" style="margin-top:8px">Only first and last names are sent to check Ward 4 registration, and no one is saved at that step. Street addresses in the file are never read. You then pick who to add; only those people, with their number and email, are saved to your base.</p></div>`;
-  const reg = rows.filter(r => r.res && r.res.registered), n = rows.filter(r => r.on).length;
-  return `<h2>Bulk contact upload</h2><p class="sub">${rows.length} people in the file · ${reg.length} registered in Ward 4. Tick who to add.</p>
-  <div class="acts" style="margin:0"><button class="btn small ghost" data-act="bulkall">Tick all Ward 4 voters</button><button class="btn small ghost" data-act="bulknone">Untick all</button></div>
-  <div class="list" id="bulklist">${rows.map((r, i) => `<label class="row" style="cursor:pointer"><input type="checkbox" data-bulk="${i}" ${r.on ? 'checked' : ''} style="width:18px;height:18px;flex:none"><div><div class="nm">${esc(r.first + ' ' + r.last)}</div><div class="ad">${r.res && r.res.registered ? 'Registered in Ward 4' + (r.res.neighborhood ? ' · ' + esc(r.res.neighborhood) : '') : 'Not found on the Ward 4 list'}</div></div></label>`).join('')}</div>
+  const reg = rows.filter(r => r.res && r.res.registered), may = rows.filter(r => r.res && r.res.maybe), n = rows.filter(r => r.on).length;
+  return `<h2>Bulk contact upload</h2><p class="sub">${rows.length} people in the file · ${reg.length} registered in Ward 4${may.length ? ` · ${may.length} possible` : ''}. Tick who to add.</p>
+  ${may.length ? `<p class="note" id="maynote" style="margin:0">“Possible match” means the voter list has a similar name, like Matthew for Matt. Add them, then open the person and confirm.</p>` : ''}
+  <div class="acts" style="margin:0"><button class="btn small ghost" data-act="bulkall">Tick Ward 4 voters and possible matches</button><button class="btn small ghost" data-act="bulknone">Untick all</button></div>
+  <div class="list" id="bulklist">${rows.map((r, i) => `<label class="row" style="cursor:pointer"><input type="checkbox" data-bulk="${i}" ${r.on ? 'checked' : ''} style="width:18px;height:18px;flex:none"><div><div class="nm">${esc(r.first + ' ' + r.last)}</div><div class="ad">${r.res && r.res.registered ? 'Registered in Ward 4' + (r.res.neighborhood ? ' · ' + esc(r.res.neighborhood) : '') : r.res && r.res.maybe ? 'Possible match on the Ward 4 list' : 'Not found on the Ward 4 list'}</div></div></label>`).join('')}</div>
   <div class="acts"><button class="btn" data-act="bulkadd" ${n ? '' : 'disabled'}>Add ${n} ${n === 1 ? 'person' : 'people'}</button><button class="btn quiet" data-act="back">Cancel</button></div>`;
 }
 function readContacts(text, name) {
@@ -381,12 +393,36 @@ function pSend() {
 const rowText = c => c.status === 'new' ? (sent(c) ? 'Waiting for a reply' : 'Not reached yet') : ST[c.status][0];
 
 /* ---------- Share ---------- */
+const PLINK = {
+  ig: ['Open Instagram', 'https://www.instagram.com/'], fb: ['Open Facebook', 'https://www.facebook.com/'], nd: ['Open Nextdoor', 'https://nextdoor.com/news_feed/'],
+  x: ['Open X with the text', t => 'https://x.com/intent/post?text=' + encodeURIComponent(t)], bsky: ['Open Bluesky with the text', t => 'https://bsky.app/intent/compose?text=' + encodeURIComponent(t)]
+};
+const liveKits = () => S.kits.filter(k => k.active);
+const curKit = () => liveKits().find(k => k.id === S.form.skit) || liveKits()[0] || null;
+/* the kit's pictures, fetched once and kept ready so one tap can hand them to the phone */
+function kitFiles(kit) {
+  const K = S.kitFiles;
+  if (!K[kit.id]) K[kit.id] = { ready: null, job: Promise.all(kit.images.map(async (path, i) => {
+    const r = await fetch(API.fileUrl(path)); if (!r.ok) throw new Error('a picture did not download');
+    const b = await r.blob(); return new File([b], 'touchbase-' + (i + 1) + '.' + (path.split('.').pop() || 'jpg'), { type: b.type || 'image/jpeg' });
+  })).then(f => (K[kit.id].ready = f)) };
+  K[kit.id].job.catch(() => { delete K[kit.id]; });
+  return K[kit.id];
+}
+function saveFiles(files) { files.forEach(f => { const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; document.body.appendChild(a); a.click(); a.remove(); }); }
 function pShare() {
-  const p = F('splat'), P = PLAT.find(x => x[0] === p), boards = cfg('boards') || [];
+  const p = F('splat'), P = PLAT.find(x => x[0] === p), boards = cfg('boards') || [], kits = liveKits(), kit = curKit(),
+    text = kit ? kit.body : script('post'), imgs = kit ? kit.images : [], link = PLINK[p];
   return `<h2>Share</h2><p class="sub">Public posts to your followers, friends and neighbors. One-to-one messages live in My base.</p>
   <div class="card"><h3>1. Where are you posting?</h3><div class="chips plats">${PLAT.map(x => `<button class="chip${p === x[0] ? ' on' : ''}" data-setf="splat" data-val="${x[0]}">${ic(x[2])} ${x[1]}</button>`).join('')}</div>
   ${p === 'board' ? `<p class="note" style="margin-top:8px" id="wherenote">Boards that count: ${boards.map(esc).join(', ')}. The post must have a public link.</p>` : ''}</div>
-  ${P ? `<div class="card"><h3>2. Post this</h3><div class="msgbox" id="posttext">${esc(script('post'))}</div><div class="acts"><button class="btn ghost" data-act="copypost">Copy the text</button></div></div>
+  ${P ? `<div class="card" id="kitcard"><h3>2. Get your post ready</h3>
+    ${kits.length > 1 ? `<div class="chips" id="kitpick" style="margin-bottom:8px">${kits.map(k => `<button class="chip${kit && kit.id === k.id ? ' on' : ''}" data-setf="skit" data-val="${k.id}">${esc(k.title)}</button>`).join('')}</div>` : ''}
+    <div class="msgbox" id="posttext">${esc(text)}</div>
+    ${imgs.length ? `<div class="thumbs" id="kitimgs">${imgs.map(i => `<img src="${esc(API.fileUrl(i))}" alt="Picture to post">`).join('')}</div>` : ''}
+    <div class="acts"><button class="btn" data-act="kitgo">${imgs.length ? `Copy the text and save the ${imgs.length === 1 ? 'picture' : imgs.length + ' pictures'}` : 'Copy the text'}</button>
+    ${link ? `<a class="btn ghost" id="openplat" target="_blank" rel="noopener" href="${esc(typeof link[1] === 'function' ? link[1](text) : link[1])}">${link[0]}</a>` : ''}</div>
+    <p class="note" style="margin-top:6px">${imgs.length ? `One tap copies the text and hands you the pictures to save. Then open ${esc(P[1])}, start a post, add the pictures from your photos and paste the text.` : `One tap copies the text. Then open ${esc(P[1])} and paste it into a new post.`}</p></div>
   <div class="card"><h3>3. Paste the link to your post ${ptsB(pt('post'))}</h3><p>The link is the proof, the same for every platform.</p><input type="url" data-f="surl" value="${esc(F('surl'))}" placeholder="https://…"><div class="acts"><button class="btn" data-act="post">Save my post</button></div></div>` : ''}
   <div class="card" id="myposts"><h3>${ic('list')} My posts</h3>${S.posts.length ? S.posts.map(x => `<div class="linkrow"><span>${esc((PLAT.find(y => y[0] === x.platform) || [])[1] || x.platform)} · ${esc(day(x.at))}<small>${esc(x.url)}</small></span>${ptsB(pt('post'))}</div>`).join('') : '<p>No posts yet.</p>'}</div>`;
 }
@@ -434,7 +470,7 @@ async function loadHub() {
 function pHub() {
   const H = S.hub, sec = S.view.sec || 'over';
   if (!H) return `<p class="spin">Loading…</p>`;
-  const tabs = `<h2>Staff hub</h2><div class="hubnav">${[['over', 'Overview'], ['people', 'Supporters'], ['outreach', 'Outreach record'], ['actions', 'Actions'], ['voters', 'Voter list']].map(([k, l]) => `<button class="chip${sec === k ? ' on' : ''}" data-hsec="${k}">${l}</button>`).join('')}</div>`;
+  const tabs = `<h2>Staff hub</h2><div class="hubnav">${[['over', 'Overview'], ['people', 'Supporters'], ['outreach', 'Outreach record'], ['actions', 'Actions'], ['kits', 'Share kits'], ['voters', 'Voter list']].map(([k, l]) => `<button class="chip${sec === k ? ' on' : ''}" data-hsec="${k}">${l}</button>`).join('')}</div>`;
   const tname = id => (S.teams.find(t => t.id === id) || {}).name || '';
   if (sec === 'over') {
     const o = H.over, t = (n, l) => `<div class="tile"><b>${n}</b><span>${l}</span></div>`;
@@ -451,6 +487,15 @@ function pHub() {
     <div class="card scroll"><table class="t" id="ptable"><tr><th>Name</th><th>Email</th><th>Team</th><th>Role</th><th>Status</th><th>Last active</th><th></th></tr>${H.people.filter(p => p.status !== 'pending').map(p => `<tr><td>${esc(p.first_name + ' ' + p.last_name)}</td><td>${esc(p.email)}</td><td>${esc(tname(p.team_id))}</td><td>${esc(p.role)}</td><td>${esc(p.status)}</td><td>${p.user_id ? esc(day(p.last_active_at)) : 'Not signed in yet'}</td><td>${p.id === S.me.id ? '' : p.status === 'approved' ? `<button class="btn small ghost" data-status="paused" data-sid="${p.id}">Pause</button>` : `<button class="btn small ghost" data-status="approved" data-sid="${p.id}">Resume</button>`}</td></tr>`).join('')}</table></div>`;
   }
   if (sec === 'outreach') return tabs + `<div class="card scroll"><table class="t" id="otable"><tr><th>When</th><th>Supporter</th><th>Person</th><th>Voter record</th><th>How</th><th>Reply</th><th>Status</th><th>With now</th></tr>${H.outreach.map(o => `<tr><td>${esc(day(o.at))}</td><td>${esc(o.supporter)}</td><td>${esc(o.contact || 'Removed from list')}</td><td>${esc(o.crm_key || 'Not matched')}</td><td>${esc(o.offline ? 'Talked · ' : '')}${esc(VIA[o.channel] || o.channel)}${o.bulk ? ' (several)' : ''}</td><td>${o.replied_at ? 'Replied' : 'No reply'}</td><td>${o.hold ? 'Resting' : ''}</td><td>${esc(o.holder || '')}</td></tr>`).join('') || '<tr><td colspan="8">No outreach yet.</td></tr>'}</table></div>`;
+  if (sec === 'kits') return tabs + `<div class="card" id="kitform"><h3>New share kit</h3><p>A caption and up to 10 pictures for supporters to post. Supporters get the caption on their clipboard and the pictures in their photos in one tap. Anyone with a picture's web address can open it, so upload only what is meant to be public.</p>
+    <label class="f">Name<input type="text" data-f="ktitle" value="${esc(F('ktitle'))}" placeholder="For example, Launch week"></label>
+    <label class="f">Caption<textarea data-f="kbody" placeholder="What supporters will post">${esc(F('kbody'))}</textarea></label>
+    <label class="f">Pictures, in the order to post them (JPG or PNG)<input type="file" id="kitfiles" accept="image/jpeg,image/png,image/webp" multiple></label>
+    <p class="note" id="kitpicked">${S.kitPick && S.kitPick.length ? S.kitPick.length + ' chosen' : ''}</p>
+    <div class="acts"><button class="btn" data-act="ksave">Publish the kit</button></div></div>
+  ${S.kits.map(k => `<div class="card" data-kitcard="${k.id}"><h3>${esc(k.title)} <span class="pill ${k.active ? 'good' : 'mute'}">${k.active ? 'Showing to supporters' : 'Hidden'}</span></h3><div class="msgbox">${esc(k.body)}</div>
+    ${k.images.length ? `<div class="thumbs">${k.images.map(i => `<img src="${esc(API.fileUrl(i))}" alt="">`).join('')}</div>` : '<p class="note">No pictures.</p>'}
+    <div class="acts"><button class="btn small ghost" data-kit="${k.id}" data-to="${k.active ? 0 : 1}">${k.active ? 'Hide' : 'Show'}</button></div></div>`).join('') || '<div class="card"><p>No kits yet. Until there is one, supporters see a standard caption with no pictures.</p></div>'}`;
   if (sec === 'voters') {
     const vs = H.voters || {}, L = S.vload;
     return tabs + `<div class="card" id="vcard"><h3>Ward 4 voter list</h3><p><b id="vcount">${(vs.voters || 0).toLocaleString('en-US')}</b> voters loaded${vs.voters ? ` · ${vs.neighborhoods} neighborhoods · ${(vs.usually || 0).toLocaleString('en-US')} usually vote` : ''}.</p>
@@ -501,7 +546,7 @@ async function loadVoters(text) {
 const upd = (id, p) => run(() => { S.keepScroll = true; return API.rpc('update_contact', { p_contact: id, p }); });
 const copy = async (text, msg) => { try { await navigator.clipboard.writeText(text); toast(msg || 'Copied'); } catch (e) { toast('Press and hold the text to copy it'); } };
 const ACT = {
-  back() { S.view = null; render(); },
+  back() { const fix = S.view && S.view.fix; S.look = null; delete S.form.aref; delete S.form.ahood; if (fix) { S.form.afirst = ''; S.form.alast = ''; } S.view = fix ? { v: 'person', id: fix } : null; render(); },
   reload() { S.state = 'loading'; render(); boot(); },
   async signin() {
     const email = String(F('email')).trim().toLowerCase();
@@ -518,8 +563,13 @@ const ACT = {
   },
   add() { S.look = null; delete S.form.ahood; delete S.form.aref; S.form.asrc = ''; S.view = { v: 'add' }; render(); },
   addq() { const t = S.q.trim().split(/\s+/); S.form.afirst = t.shift() || ''; S.form.alast = t.join(' '); S.form.asrc = ''; delete S.form.ahood; delete S.form.aref; S.look = null; S.q = ''; S.view = { v: 'add' }; render(); if (S.form.afirst.length > 1 && S.form.alast.length > 1) ACT.lookup(); },
-  fixmatch() { const c = byId(S.view.id); S.form.afirst = c.first_name; S.form.alast = c.last_name; delete S.form.ahood; delete S.form.aref; S.view = { v: 'add', fix: c.id }; ACT.lookup(); },
-  fixsave() { const id = S.view.fix; run(async () => { await API.rpc('pick_voter', { p_contact: id, p_ref: F('aref') }); ['afirst', 'alast', 'ahood', 'aref'].forEach(k => delete S.form[k]); S.look = null; S.view = { v: 'person', id }; }, 'Saved'); },
+  fixmatch() {
+    const c = byId(S.view.id); S.form.afirst = c.first_name; S.form.alast = c.last_name; delete S.form.ahood; delete S.form.aref; S.view = { v: 'add', fix: c.id };
+    if (c.match_state === 'several') return ACT.lookup();
+    S.look = { busy: true }; render();
+    API.rpc('suggest_voters', { p_contact: c.id }).then(res => { S.look = { res }; }, e => { S.look = { err: e.message }; }).then(() => { if (S.view && S.view.fix === c.id) render(); });
+  },
+  fixsave() { const id = S.view.fix; run(async () => { await API.rpc('pick_voter', { p_contact: id, p_ref: F('aref') }); ['afirst', 'alast', 'ahood', 'aref'].forEach(k => delete S.form[k]); S.look = null; S.view = { v: 'person', id }; }, 'Confirmed as a Ward 4 voter'); },
   nostreet() { lookHomes(S.look.sel, null); },
   cantell() { lookDone(S.look.sel, null); S.keepScroll = true; render(); },
   lookup() {
@@ -548,10 +598,32 @@ const ACT = {
   remove() { const id = S.view.id; if (!confirm('Remove this person from your base?')) return; run(async () => { await API.rpc('remove_contact', { p_contact: id }); S.view = null; }, 'Removed'); },
   notsent() { S.view.asked = null; S.keepScroll = true; render(); },
   copymsg() { copy(S.view.msg ?? fill(script(nextKind(byId(S.view.id))), byId(S.view.id)), 'Message copied'); },
-  copypost() { copy(script('post'), 'Text copied'); },
+  kitgo() {
+    const kit = curKit(), text = kit ? kit.body : script('post');
+    const copied = navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(text).then(() => true, () => false) : Promise.resolve(false);
+    if (!kit || !kit.images.length) return copied.then(ok => toast(ok ? 'Text copied' : 'Press and hold the text to copy it'));
+    const K = kitFiles(kit), hand = files => {
+      if (navigator.canShare && navigator.canShare({ files })) return navigator.share({ files }).then(() => toast('Text copied. Paste it into your post.'), e => { if (e.name !== 'AbortError') { saveFiles(files); toast('Text copied. Pictures saved to your downloads.'); } });
+      saveFiles(files); toast('Text copied. Pictures saved to your downloads.');
+    };
+    if (K.ready) return hand(K.ready);                       /* pictures already fetched: stays inside the tap */
+    toast('Getting the pictures…'); K.job.then(hand, e => toast('Text copied, but ' + e.message + '. Try again.'));
+  },
   copyjoin() { copy(location.origin + '/?join=' + S.me.link_code, 'Link copied'); },
   post() { run(async () => { const r = await API.rpc('submit_post', { p_platform: F('splat'), p_url: String(F('surl')).trim() }); if (r.result === 'already') throw new Error('You already saved that post'); delete S.form.surl; }, 'Post saved'); },
   saveme() { run(() => API.rpc('update_profile', { p: { preferred_name: S.form.mpref ?? S.me.preferred_name, phone: S.form.mphone ?? S.me.phone, team: S.form.mteam ?? (S.teams.find(x => x.id === S.me.team_id) || {}).name ?? '' } }).then(() => { delete S.form.mpref; delete S.form.mphone; delete S.form.mteam; }), 'Saved'); },
+  ksave() {
+    const title = String(F('ktitle')).trim(), body = String(F('kbody')).trim(), files = S.kitPick || [];
+    if (!title || !body) return toast('Give the kit a name and a caption');
+    if (files.length > 10) return toast('Up to 10 pictures');
+    if (files.some(f => f.size > 8388608 || !/^image\/(jpeg|png|webp)$/.test(f.type))) return toast('Pictures must be JPG, PNG or WebP, under 8 MB each');
+    run(async () => {
+      const paths = [];
+      for (const f of files) { const path = 'kits/' + crypto.randomUUID().replace(/-/g, '').slice(0, 20) + '.' + ({ 'image/png': 'png', 'image/webp': 'webp' }[f.type] || 'jpg'); await API.upload(path, f); paths.push(path); }
+      await API.rpc('staff_save_kit', { p: { title, body, images: paths } });
+      delete S.form.ktitle; delete S.form.kbody; S.kitPick = null;
+    }, 'Kit published');
+  },
   vsearch() { API.rpc('staff_voter_search', { p_q: F('vq') }).then(r => { S.vres = r; S.keepScroll = true; render(); }, e => toast(e.message)); },
   hub() { S.vres = null; S.view = { v: 'hub', sec: 'over' }; S.hub = null; render(); loadHub().then(render, e => { toast(e.message); S.view = null; render(); }); },
   hadd() { run(async () => { await API.rpc('staff_add_supporter', { p_email: F('hemail'), p_first: F('hfirst'), p_last: F('hlast'), p_team: F('hteam') || null }); ['hemail', 'hfirst', 'hlast', 'hteam'].forEach(k => delete S.form[k]); }, 'Added. They can sign in with that email.'); },
@@ -563,7 +635,7 @@ const ACT = {
     }, 'Published');
   },
   /* bulk upload */
-  bulkall() { S.view.rows.forEach(r => r.on = !!(r.res && r.res.registered)); S.keepScroll = true; render(); },
+  bulkall() { S.view.rows.forEach(r => r.on = !!(r.res && (r.res.registered || r.res.maybe))); S.keepScroll = true; render(); },
   bulknone() { S.view.rows.forEach(r => r.on = false); S.keepScroll = true; render(); },
   bulkadd() {
     const pick = S.view.rows.filter(r => r.on);
@@ -580,7 +652,7 @@ const ACT = {
 };
 
 document.addEventListener('click', e => {
-  const el = e.target.closest('[data-act],[data-pick],[data-street],[data-home],[data-tab],[data-person],[data-fold],[data-setf],[data-asked],[data-sent],[data-reply],[data-rank],[data-int],[data-sv],[data-issue],[data-want],[data-psec],[data-msec],[data-mode],[data-afilter],[data-rsvp],[data-hsec],[data-status],[data-confirm],[data-publish]');
+  const el = e.target.closest('[data-act],[data-pick],[data-street],[data-home],[data-tab],[data-person],[data-fold],[data-setf],[data-asked],[data-sent],[data-reply],[data-rank],[data-int],[data-sv],[data-issue],[data-want],[data-psec],[data-msec],[data-mode],[data-afilter],[data-rsvp],[data-hsec],[data-status],[data-confirm],[data-publish],[data-kit]');
   if (!el) return; const d = el.dataset, V = S.view, c = V && V.v === 'person' ? byId(V.id) : null;
   const toggle = (arr, v) => arr.includes(v) ? arr.filter(x => x !== v) : [...arr, v];
   if (d.asked) { if (el.tagName !== 'A') e.preventDefault(); if (d.act) ACT[d.act](); setTimeout(() => { if (S.view && S.view.v === 'person') { S.view.asked = d.asked; S.keepScroll = true; render(); } }, el.tagName === 'A' ? 400 : 0); return; }
@@ -616,6 +688,7 @@ document.addEventListener('click', e => {
   if (d.hsec) { V.sec = d.hsec; return render(); }
   if (d.status) return run(() => API.rpc('staff_set_status', { p_supporter: d.sid, p_status: d.status }), 'Saved');
   if (d.confirm) return run(() => API.rpc('staff_confirm', { p_action: d.confirm, p_supporter: d.sid, p_attended: d.came === '1' }), 'Saved');
+  if (d.kit) return run(() => API.rpc('staff_save_kit', { p: { id: d.kit, active: d.to === '1' } }), 'Saved');
   if (d.publish) return run(() => API.rpc('staff_save_action', { p: { id: d.publish, published: d.to === '1' } }), 'Saved');
 });
 document.addEventListener('input', e => {
@@ -634,6 +707,7 @@ document.addEventListener('change', e => {
   if ('news' in d) upd(V.id, { newsletter_ok: el.checked });
   if (d.sel) { V.sel[d.sel] = el.checked; S.keepScroll = true; render(); }
   if (d.bulk) { V.rows[+d.bulk].on = el.checked; S.keepScroll = true; render(); }
+  if (el.id === 'kitfiles') { S.kitPick = [...el.files]; const n = $('#kitpicked'); if (n) n.textContent = S.kitPick.length ? S.kitPick.length + ' chosen' : ''; }
   if (el.id === 'voterfile' && el.files[0]) {
     const rd = new FileReader();
     rd.onload = () => loadVoters(String(rd.result));
@@ -644,7 +718,7 @@ document.addEventListener('change', e => {
     rd.onload = async () => {
       const rows = readContacts(String(rd.result), file.name);
       if (!rows.length) { V.err = 'TouchBase could not find names in that file. Use a .vcf contacts file, or a .csv with First name and Last name columns.'; return render(); }
-      try { const res = await API.rpc('check_names', { p: rows.map(r => ({ first: r.first, last: r.last })) }); rows.forEach((r, i) => { r.res = res[i]; r.on = !!(res[i] && res[i].registered); }); V.rows = rows; V.err = ''; }
+      try { const res = await API.rpc('check_names', { p: rows.map(r => ({ first: r.first, last: r.last })) }); rows.forEach((r, i) => { r.res = res[i]; r.on = !!(res[i] && (res[i].registered || res[i].maybe)); }); V.rows = rows; V.err = ''; }
       catch (x) { V.err = x.message; }
       render();
     };
