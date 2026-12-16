@@ -567,8 +567,9 @@ function pHub() {
     return tabs + `${pend.length ? `<div class="card" id="pending"><h3>Waiting for approval</h3>${pend.map(p => `<div class="linkrow"><span>${esc(p.first_name + ' ' + p.last_name)}<small>${esc(p.email)} · ${esc(tname(p.team_id))}</small></span><button class="btn small" data-status="approved" data-sid="${p.id}">Approve</button><button class="btn small ghost" data-status="removed" data-sid="${p.id}">Decline</button></div>`).join('')}</div>` : ''}
     <div class="card"><h3>Add a supporter</h3><p>They sign in with this email. No password.</p><div class="two2"><label class="f">First name<input type="text" data-f="hfirst" value="${esc(F('hfirst'))}"></label><label class="f">Last name<input type="text" data-f="hlast" value="${esc(F('hlast'))}"></label></div>
     <div class="two2"><label class="f">Email<input type="email" data-f="hemail" value="${esc(F('hemail'))}"></label><label class="f">Neighborhood team<select data-f="hteam"><option value="">None</option>${S.teams.map(t => opt(t.name, t.name, F('hteam'))).join('')}</select></label></div>
+    ${mailOn() ? `<label class="cb" id="hwelc"><input type="checkbox" data-f="hwelcome" ${S.form.hwelcome === false ? '' : 'checked'}> Email them a welcome with how to sign in</label>` : '<p class="note" id="hwelc">Email sending is not connected, so nobody is told automatically. Let them know they can sign in.</p>'}
     <div class="acts"><button class="btn" data-act="hadd">Add and approve</button></div></div>
-    <div class="card scroll"><table class="t" id="ptable"><tr><th>Name</th><th>Email</th><th>Team</th><th>Role</th><th>Status</th><th>Last active</th><th></th></tr>${H.people.filter(p => p.status !== 'pending').map(p => `<tr><td>${esc(p.first_name + ' ' + p.last_name)}</td><td>${esc(p.email)}</td><td>${esc(tname(p.team_id))}</td><td>${esc(p.role)}</td><td>${esc(p.status)}</td><td>${p.user_id ? esc(day(p.last_active_at)) : 'Not signed in yet'}</td><td>${p.id === S.me.id ? '' : p.status === 'approved' ? `<button class="btn small ghost" data-status="paused" data-sid="${p.id}">Pause</button>` : `<button class="btn small ghost" data-status="approved" data-sid="${p.id}">Resume</button>`}</td></tr>`).join('')}</table></div>`;
+    <div class="card scroll"><p class="note" style="margin:0 0 6px">Tap a name to edit, remove or delete that person.</p><table class="t" id="ptable"><tr><th>Name</th><th>Email</th><th>Team</th><th>Role</th><th>Status</th><th>Last active</th><th></th></tr>${H.people.filter(p => p.status !== 'pending').map(p => `<tr><td>${p.role === 'supporter' || S.me.role === 'admin' ? `<button class="namebtn" data-act="pedit" data-id="${p.id}" title="Edit">${esc(p.first_name + ' ' + p.last_name)}</button>` : esc(p.first_name + ' ' + p.last_name)}</td><td>${esc(p.email)}</td><td>${esc(tname(p.team_id))}</td><td>${esc(p.role)}</td><td>${esc(p.status)}</td><td>${p.user_id ? esc(day(p.last_active_at)) : 'Not signed in yet'}</td><td class="rowacts">${p.role === 'supporter' || S.me.role === 'admin' ? `<button class="btn small ghost" data-act="pedit" data-id="${p.id}">Edit</button>` : ''}${p.id === S.me.id ? '' : p.status === 'approved' ? `<button class="btn small ghost" data-status="paused" data-sid="${p.id}">Pause</button>` : `<button class="btn small ghost" data-status="approved" data-sid="${p.id}">${p.status === 'removed' ? 'Restore' : 'Resume'}</button>`}</td></tr>${S.pEdit === p.id ? personEdit(p) : ''}`).join('')}</table></div>`;
   }
   if (sec === 'outreach') return tabs + `<div class="card scroll"><table class="t" id="otable"><tr><th>When</th><th>Supporter</th><th>Person</th><th>Voter record</th><th>How</th><th>Reply</th><th>Status</th><th>With now</th></tr>${H.outreach.map(o => `<tr><td>${esc(day(o.at))}</td><td>${esc(o.supporter)}</td><td>${esc(o.contact || 'Removed from list')}</td><td>${esc(o.crm_key || 'Not matched')}</td><td>${esc(o.offline ? 'Talked · ' : '')}${esc(VIA[o.channel] || o.channel)}${o.bulk ? ' (several)' : ''}</td><td>${o.replied_at ? 'Replied' : 'No reply'}</td><td>${o.hold ? 'Resting' : ''}</td><td>${esc(o.holder || '')}</td></tr>`).join('') || '<tr><td colspan="8">No outreach yet.</td></tr>'}</table></div>`;
   if (sec === 'kits') return tabs + `<div class="card" id="kitform"><h3>New post template</h3><p>A caption and up to 10 pictures for supporters to post. On Share, supporters pick from the templates showing here, newest first. They get the caption on their clipboard and the pictures in their photos in one tap. Anyone with a picture's web address can open it, so upload only what is meant to be public.</p>
@@ -627,6 +628,22 @@ function hubAttention(H) {
     ${fresh.length ? `<p style="margin-top:${hosts.length ? 8 : 0}px"><b>${fresh.length}</b> ${fresh.length === 1 ? 'sign-up' : 'sign-ups'} in the last 7 days.</p>${fresh.slice(0, 6).map(x => `<div class="linkrow"><span>${esc(who(x.supporter_id))}<small>${esc(act(x.action_id))} · signed up ${esc(day(x.at))}</small></span></div>`).join('')}<div class="acts"><button class="btn small ghost" data-hsec="actions">Open Actions to confirm who came</button></div>` : ''}</div>`;
 }
 /* the campaign calendar: connected once by an admin with the calendar's private iCal link, then read every 15 minutes */
+const mailOn = () => { const M = ((S.hub || {}).cal || {}).mail || {}; return !!(M.key && M.from); };
+function personEdit(p) {
+  const admin = S.me.role === 'admin', self = p.id === S.me.id, E = (k, d) => S.form['pe_' + k] !== undefined ? S.form['pe_' + k] : d;
+  const full = esc(p.first_name + ' ' + p.last_name), team = (S.teams.find(t => t.id === p.team_id) || {}).name || '';
+  const more = self ? '' : `<div class="acts" id="pmore" style="margin-top:12px;border-top:1px solid var(--line);padding-top:12px">
+      ${p.status === 'approved' && mailOn() ? `<button class="btn small ghost" data-act="pwelcome">${p.welcomed_at ? 'Send the welcome email again' : 'Send a welcome email'}</button>` : ''}
+      ${p.status === 'removed' ? `<button class="btn small ghost" data-status="approved" data-sid="${p.id}">Restore access</button>` : `<button class="btn small ghost" data-status="removed" data-sid="${p.id}">Remove</button>`}
+      ${p.user_id ? '' : S.pDel === p.id ? `<span id="pdelask"><b>Delete ${full} for good?</b> This cannot be undone.</span><button class="btn small" data-act="pdelyes">Yes, delete</button><button class="btn small ghost" data-act="pdelno">Keep</button>` : '<button class="btn small ghost" data-act="pdel">Delete</button>'}</div>
+    <p class="note">${p.welcomed_at ? 'Welcome email sent ' + esc(day(p.welcomed_at)) + '. ' : ''}<b>Remove</b> ends their access and keeps their record; it can be restored. ${p.user_id ? 'Someone who has signed in cannot be deleted, so the outreach record stays whole.' : '<b>Delete</b> erases someone added by mistake. It is only offered while they have never signed in.'}</p>`;
+  return `<tr id="pedit"><td colspan="7"><div class="in">
+    <div class="two2"><label class="f">First name<input type="text" data-f="pe_first" value="${esc(E('first', p.first_name))}"></label><label class="f">Last name<input type="text" data-f="pe_last" value="${esc(E('last', p.last_name))}"></label></div>
+    <div class="two2"><label class="f">Email<input type="email" data-f="pe_email" value="${esc(E('email', p.email))}"${self ? ' disabled' : ''}></label><label class="f">Neighborhood team<select data-f="pe_team"><option value="">None</option>${S.teams.map(t => opt(t.name, t.name, E('team', team))).join('')}</select></label></div>
+    ${admin && !self ? `<label class="f">Role<select data-f="pe_role">${[['supporter', 'Supporter'], ['staff', 'Staff: can use the Staff hub'], ['admin', 'Admin: staff, plus settings, roles and calendars']].map(([v, l]) => opt(v, l, E('role', p.role))).join('')}</select></label>` : ''}
+    <p class="note">${self ? 'Another admin changes your own email and role.' : p.user_id ? 'If you change the email, they sign in with the new address from then on. Their list and points stay with them.' : 'They sign in with this email.'}</p>
+    <div class="acts"><button class="btn small" data-act="psave">Save changes</button><button class="btn small ghost" data-act="pcancel">Cancel</button></div>${more}</div></td></tr>`;
+}
 function calCard(C) {
   const admin = S.me.role === 'admin', cals = C.calendars || [], n = (x, w) => x + ' ' + w + (x === 1 ? '' : 's');
   const M = C.mail || {}, mailOn = !!(M.key && M.from);
@@ -779,7 +796,28 @@ const ACT = {
   },
   vsearch() { API.rpc('staff_voter_search', { p_q: F('vq') }).then(r => { S.vres = r; S.keepScroll = true; render(); }, e => toast(e.message)); },
   hub() { S.vres = null; S.view = { v: 'hub', sec: 'over' }; S.hub = null; render(); loadHub().then(render, e => { toast(e.message); S.view = null; render(); }); },
-  hadd() { run(async () => { await API.rpc('staff_add_supporter', { p_email: F('hemail'), p_first: F('hfirst'), p_last: F('hlast'), p_team: F('hteam') || null }); ['hemail', 'hfirst', 'hlast', 'hteam'].forEach(k => delete S.form[k]); }, 'Added. They can sign in with that email.'); },
+  hadd() {
+    const welcome = mailOn() && S.form.hwelcome !== false;
+    run(async () => { await API.rpc('staff_add_supporter', { p_email: F('hemail'), p_first: F('hfirst'), p_last: F('hlast'), p_team: F('hteam') || null, p_welcome: welcome }); ['hemail', 'hfirst', 'hlast', 'hteam', 'hwelcome'].forEach(k => delete S.form[k]); },
+      welcome ? 'Added. A welcome email is on its way to them.' : 'Added. They can sign in with that email.');
+  },
+  pedit(el) {
+    const p = ((S.hub || {}).people || []).find(x => x.id === el.dataset.id); if (!p) return;
+    S.pEdit = p.id; S.pDel = null; ['first', 'last', 'email', 'team', 'role'].forEach(k => delete S.form['pe_' + k]); S.keepScroll = true; render();
+  },
+  pcancel() { S.pEdit = null; S.pDel = null; S.keepScroll = true; render(); },
+  psave() {
+    const p = ((S.hub || {}).people || []).find(x => x.id === S.pEdit); if (!p) return;
+    const self = p.id === S.me.id, V = (k, d) => S.form['pe_' + k] !== undefined ? S.form['pe_' + k] : d;
+    const q = { first_name: V('first', p.first_name), last_name: V('last', p.last_name), team: V('team', (S.teams.find(t => t.id === p.team_id) || {}).name || '') };
+    if (!self) q.email = V('email', p.email);
+    if (!self && S.me.role === 'admin') q.role = V('role', p.role);
+    run(async () => { await API.rpc('staff_update_supporter', { p_supporter: p.id, p: q }); S.pEdit = null; S.keepScroll = true; }, 'Saved');
+  },
+  pwelcome() { S.keepScroll = true; run(() => API.rpc('staff_send_welcome', { p_supporter: S.pEdit }), 'A welcome email is on its way to them.'); },
+  pdel() { S.pDel = S.pEdit; S.keepScroll = true; render(); },
+  pdelno() { S.pDel = null; S.keepScroll = true; render(); },
+  pdelyes() { run(async () => { await API.rpc('staff_delete_supporter', { p_supporter: S.pEdit }); S.pEdit = null; S.pDel = null; S.keepScroll = true; }, 'Deleted'); },
   nsave() {
     if (!F('ntitle')) return toast('Give it a title');
     run(async () => {
@@ -883,7 +921,7 @@ document.addEventListener('click', e => {
   if (d.hostseen) return run(() => API.rpc('staff_host_seen', { p_supporter: d.hostseen }), 'Marked as contacted');
   if (d.rsvp) return run(() => API.rpc('rsvp', { p_action: d.rsvp, p_going: d.going === '1' }), d.going === '1' ? 'You are signed up' : 'Cancelled');
   if (d.hsec) { V.sec = d.hsec; return render(); }
-  if (d.status) return run(() => API.rpc('staff_set_status', { p_supporter: d.sid, p_status: d.status }), 'Saved');
+  if (d.status) return run(() => { S.keepScroll = true; return API.rpc('staff_set_status', { p_supporter: d.sid, p_status: d.status }); }, d.status === 'removed' ? 'Removed. Their record is kept.' : 'Saved');
   if (d.confirm) return run(() => API.rpc('staff_confirm', { p_action: d.confirm, p_supporter: d.sid, p_attended: d.came === '1' }), 'Saved');
   if (d.kit) return run(() => API.rpc('staff_save_kit', { p: { id: d.kit, active: d.to === '1' } }), 'Saved');
   if (d.publish) return run(() => API.rpc('staff_save_action', { p: { id: d.publish, published: d.to === '1' } }), 'Saved');
