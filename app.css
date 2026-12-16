@@ -62,10 +62,14 @@ a.btn{text-decoration:none;display:inline-block}
 .asub{margin:6px 2px 0;font-size:14.5px}
 #asgbox,#asigned,#aasked,#aall{display:flex;flex-direction:column;gap:10px}
 
-/* first-visit walkthrough */
-#tour{position:fixed;inset:0;z-index:60;background:rgba(16,24,58,.45);display:flex;align-items:center;justify-content:center;padding:18px}
-.tourcard{position:relative;width:100%;max-width:400px;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:22px 18px 16px;box-shadow:0 18px 50px rgba(16,24,58,.25)}
-.tourcard h3{font-size:18px;margin:10px 0 6px}.tourcard p{font-size:14.5px;line-height:1.45;margin:0;color:var(--fg2)}.tourcard p b{color:var(--fg)}
-.touric{width:44px;height:44px;border-radius:50%;background:var(--brand);display:grid;place-items:center}.touric .ic2{width:22px;height:22px;color:#fff}
-.toursk{position:absolute;top:10px;right:10px}
-.tourdots{display:flex;gap:6px;margin:14px 0 2px}.tourdots i{width:7px;height:7px;border-radius:50%;background:var(--line)}.tourdots i.on{background:var(--brand);width:18px;border-radius:4px}
+/* launch guide: a card that sits above the tabs and points at the button to press */
+#tour.modal{position:fixed;inset:0;z-index:60;background:rgba(16,24,58,.45);display:flex;align-items:center;justify-content:center;padding:18px}
+#tour.coach{position:fixed;left:0;right:0;bottom:66px;z-index:60;display:flex;justify-content:center;padding:0 10px;pointer-events:none}
+#tour.coach .tourcard{pointer-events:auto;border-color:var(--brand);box-shadow:0 10px 30px rgba(16,24,58,.22)}
+.tourcard{width:100%;max-width:420px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px 14px;box-shadow:0 18px 50px rgba(16,24,58,.25)}
+.tourtop{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.tourcard h3{font-size:16px;margin:8px 0 4px}.tourcard p{font-size:14px;line-height:1.45;margin:0;color:var(--fg2)}.tourcard p b{color:var(--fg)}
+.tourcard .acts{margin-top:10px}
+.tourhl{outline:3px solid var(--sun);outline-offset:2px;border-radius:12px;animation:tourpulse 1.4s ease-in-out infinite;position:relative;z-index:1}
+@keyframes tourpulse{0%,100%{box-shadow:0 0 0 0 rgba(245,217,10,.55)}50%{box-shadow:0 0 0 8px rgba(245,217,10,0)}}
+@media (prefers-reduced-motion:reduce){.tourhl{animation:none}}

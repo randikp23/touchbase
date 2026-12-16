@@ -100,7 +100,7 @@ async function refresh() {
   const r = await API.rpc('me');
   S.state = r.state; S.me = r.me || null; S.staff = !!r.staff; S.points = r.points || 0;
   if (S.state !== 'approved') return;
-  if (S.tour === undefined) { let seen = false; try { seen = localStorage.getItem('tb_tour') === '1'; } catch (e) {} S.tour = seen ? null : 0; }
+  if (S.tour === undefined) { let v = null; try { v = localStorage.getItem('tb_tour'); } catch (e) { v = 'done'; } S.tour = v === null ? 0 : null; }   // a first visit starts the launch guide; after that it waits on the Me page
   store.set(JOIN_KEY, null);
   const [base, teams, lists, settings, actions, signups, pts, posts, kits] = await Promise.all([
     API.rpc('my_base'), API.list('teams'), API.list('lists'), API.list('settings'),
@@ -138,23 +138,39 @@ function render() {
   if (signedIn && !S.view && S.tab === 'share' && F('splat') && curKit() && curKit().images.length) kitFiles(curKit());
   paintTour(signedIn);
 }
-/* ---------- first visit: a short walk through the app. Shown once on a device; "Show me around" on Me brings it back. ---------- */
-const TOUR = [
-  ['star', 'Welcome to TouchBase', n => `Hi ${n}. You help Karim most by reaching the people you already know. Here is how it works, in about a minute.`],
-  ['plus', 'First, add your people', () => 'Go to <b>Me</b> and open <b>Bulk contact upload</b>. Pick the contacts file from your phone. TouchBase checks each name against the Ward 4 voter list and shows who is registered.'],
-  ['check', 'Confirm who is who', () => 'Tick the people you want and add them to <b>My base</b>. If someone you know is in Ward 4 shows as not found, open them and tap to check: a nickname or an earlier last name is usually why.'],
-  ['chat', 'Send your first text', () => 'In <b>My base</b>, tap a name, or tap <b>Text several people at once</b>. The message is written for you with each person’s first name. It goes from your own phone, so you press Send.'],
-  ['share', 'Share with your network', () => 'On <b>Share</b>, pick where you are posting and choose a template. One tap copies the text and saves the pictures. Paste the link to your post to get your points.'],
-  ['cal', 'Actions: show up, and one assignment a week', () => '<b>Actions</b> lists events and shifts you can join in person. It also holds <b>this week’s assignment</b>: one thing to do from your phone, such as sharing a post about last week’s canvass or telling people about an event coming up.']
+/* ---------- the launch guide: a guided walk that sends the supporter to each page and points at the button to press.
+   A step moves on when the thing it asks for has been done. Progress is kept on the device; the guide is always on the Me page. ---------- */
+const inView = v => !!(S.view && S.view.v === v), onTab = t => S.tab === t && !S.view;
+const GUIDE = [
+  { t: 'Welcome to TouchBase', modal: 1, x: n => `Hi ${n}. You help Karim most by reaching the people you already know. This guide walks you through setting up: your contacts, your first text, your first post, and where to find what the campaign is asking for.<br><br>You can stop any time. The guide stays on the <b>Me</b> page, under <b>Launch guide</b>.` },
+  { t: 'Open the Me page', x: () => 'Tap <b>Me</b> at the bottom of the screen.', sel: '#nav [data-tab=me]', done: () => onTab('me') },
+  { t: 'Open Bulk contact upload', x: () => 'Tap <b>Bulk contact upload</b>. This is where the people in your phone come in.', sel: '#ms-bulk', done: () => inView('bulk') },
+  { t: 'Choose your contacts file', x: () => 'Tap <b>Choose a file</b> and pick the contacts file from your phone. To make one: on an iPhone, open Contacts, hold <b>All Contacts</b> under Lists and tap Export. On Android, open Contacts, then Fix &amp; manage, then Export to file. No file handy? Skip this step and come back.', sel: '#bulkfile', up: 1, done: () => inView('bulk') && !!S.view.rows },
+  { t: 'Tick your people and add them', x: () => 'TouchBase has checked each name against the Ward 4 voter list. Tick the people you want, then tap <b>Add</b>. Anyone marked “possible” can be confirmed later from My base.', sel: '[data-act=bulkadd]', done: () => !inView('bulk') },
+  { t: 'Open My base', x: () => 'Tap <b>My base</b>. Everyone you added is here, with who to reach out to next.', sel: '#nav [data-tab=base]', done: () => onTab('base') },
+  { t: 'Send your first text', x: () => 'Tap <b>Text several people at once</b>, or tap one name to text just that person.', sel: '#bulkbtn', done: () => inView('send') || inView('person') },
+  { t: 'Write it, pick people, press Start', x: () => 'The message is written for you and uses each person’s first name. Tick who gets it and press <b>Start</b>. Your phone opens Messages; you press Send. When you are finished here, tap <b>Next</b>.', next: 1 },
+  { t: 'Open Share', x: () => 'Tap <b>Share</b>. This is for public posts to your followers and neighbors.', sel: '#nav [data-tab=share]', done: () => onTab('share') },
+  { t: 'Pick where you are posting', x: () => 'Tap Instagram, Facebook or wherever you post.', sel: '.plats', done: () => onTab('share') && !!F('splat') },
+  { t: 'Get your post ready', x: () => 'Choose a template, then tap the button to copy the text and save the pictures. Post it, paste the link to your post in step 3, and your points count. Tap <b>Next</b> to go on.', sel: '[data-act=kitgo]', next: 1 },
+  { t: 'Open Actions', x: () => 'Tap <b>Actions</b>. Events and shifts you can join in person are here, and so is this week’s assignment.', sel: '#nav [data-tab=actions]', done: () => onTab('actions') },
+  { t: 'You are set up', modal: 1, last: 1, x: () => 'Each week the campaign posts <b>one assignment</b> at the top of Actions: something to do from your phone, such as sharing a post about last week’s canvass or telling people about an event coming up. Sign up for anything under “The campaign is asking this week”.<br><br>This guide stays on the <b>Me</b> page, under <b>Launch guide</b>.' }
 ];
+const guideSave = v => { try { localStorage.setItem('tb_tour', String(v)); } catch (e) {} };
 function paintTour(signedIn) {
-  let el = $('#tour'); const on = signedIn && S.tour != null;
-  if (!on) { if (el) el.remove(); return; }
-  if (!el) { el = document.createElement('div'); el.id = 'tour'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'A quick look around TouchBase'); document.body.appendChild(el); }
-  const i = Math.max(0, Math.min(TOUR.length - 1, S.tour)), [icon, title, text] = TOUR[i], last = i === TOUR.length - 1;
-  el.innerHTML = `<div class="tourcard"><button class="btn quiet toursk" data-act="tourend">Skip</button><div class="touric">${ic(icon)}</div><h3 id="tourh">${esc(title)}</h3><p id="tourp">${text(esc(myName()))}</p>
-    <div class="tourdots" aria-hidden="true">${TOUR.map((x, k) => `<i class="${k === i ? 'on' : ''}"></i>`).join('')}</div>
-    <div class="acts">${i ? '<button class="btn ghost" data-act="tourback">Back</button>' : ''}${last ? '<button class="btn" data-act="tourgo">Add my contacts</button><button class="btn ghost" data-act="tourend">Look around first</button>' : '<button class="btn" data-act="tournext">Next</button>'}</div><p class="note" style="margin:8px 0 0">${i + 1} of ${TOUR.length}</p></div>`;
+  document.querySelectorAll('.tourhl').forEach(x => x.classList.remove('tourhl'));
+  let el = $('#tour'); if (!signedIn || S.tour == null) { if (el) el.remove(); return; }
+  while (S.tour < GUIDE.length - 1 && GUIDE[S.tour].done && GUIDE[S.tour].done()) S.tour++;      // what the step asked for has been done
+  const i = S.tour, g = GUIDE[i]; guideSave(i);
+  if (!el) { el = document.createElement('div'); el.id = 'tour'; document.body.appendChild(el); }
+  el.className = g.modal ? 'modal' : 'coach'; el.setAttribute('role', g.modal ? 'dialog' : 'status'); el.setAttribute('aria-label', 'Launch guide');
+  let target = g.sel ? document.querySelector(g.sel) : null; if (target && g.up) target = target.closest('label,.btn') || target; if (target && target.offsetParent === null) target = null;   // on the page but not showing, such as the tabs while a sub-screen is open
+  if (target) { target.classList.add('tourhl'); if (S.tourAt !== i) target.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+  S.tourAt = i;
+  const lost = g.sel && !target ? `<p class="note" id="tourlost" style="margin:6px 0 0">${S.view ? 'Tap ‹ Back at the top first.' : 'That button is not on this screen yet. You can skip this step.'}</p>` : '';
+  el.innerHTML = `<div class="tourcard"><div class="tourtop"><span class="pill star">Launch guide · ${i + 1} of ${GUIDE.length}</span>${g.last ? '' : '<button class="btn quiet" data-act="tourend">Close</button>'}</div>
+    <h3 id="tourh">${esc(g.t)}</h3><p id="tourp">${g.x(esc(myName()))}</p>${lost}
+    <div class="acts">${g.modal && !g.last ? '<button class="btn" data-act="tournext">Start</button>' : g.last ? '<button class="btn" data-act="tourdone">Finish</button>' : `${g.next ? '<button class="btn" data-act="tournext">Next</button>' : '<button class="btn ghost small" data-act="tournext">Skip this step</button>'}`}</div></div>`;
 }
 function page() {
   if (S.state === 'loading') return `<p class="spin">Loading…</p>`;
@@ -509,6 +525,7 @@ function pActions() {
   <div id="aall">${A.map(a => actionCard(a)).join('') || '<div class="card lock"><p>Nothing matches. Try “Any time”, or check back: the campaign adds events and shifts here.</p></div>'}</div>`;
 }
 
+const guideState = () => { let v = ''; try { v = localStorage.getItem('tb_tour') || ''; } catch (e) {} return v === 'done' ? 'Finished. Tap to go through it again.' : /^\d+$/.test(v) && +v > 0 ? `Welcome to TouchBase: step ${+v + 1} of ${GUIDE.length}. Tap to carry on.` : 'Welcome to TouchBase: set up your contacts, first text and first post.'; };
 /* ---------- Me ---------- */
 function pMe() {
   const L = level(), sec = S.meOpen || '', join = location.origin + '/?join=' + S.me.link_code;
@@ -524,8 +541,9 @@ function pMe() {
   const secs = [['prog', 'star', 'My progress', 'Points and level', prog], ['board', 'users', 'Leaderboard', 'Supporters and neighborhood teams', board],
   ['bulk', 'plus', 'Bulk contact upload', 'Add many people from a contacts file', null], ['inv', 'link', 'Invite a friend to TouchBase', 'Your personal link', inv], ['mine', 'me', 'My details', 'Name, number, neighborhood', mineD]];
   return `<h2>Me</h2>${S.staff ? `<button class="msec" id="hubbtn" data-act="hub">${ic('check')}<span><b>Staff hub</b><small>Approve supporters, outreach record, actions</small></span></button>` : ''}
+  <button class="msec go" id="guidebtn" data-act="tour"><i class="badge">${ic('star')}</i><span><b>Launch guide</b><small>${guideState()}</small></span><em aria-hidden="true">›</em></button>
   ${secs.map(([k, i, b, s, html]) => `<button class="msec${sec === k ? ' on' : ''}" id="ms-${k}" data-msec="${k}">${ic(i)}<span><b>${b}</b><small>${s}</small></span></button>${sec === k && html ? `<div class="card">${html}</div>` : ''}`).join('')}
-  <div class="acts"><button class="btn quiet" id="tourbtn" data-act="tour">Show me around</button><button class="btn quiet" data-act="signout">Sign out</button></div>`;
+  <div class="acts"><button class="btn quiet" data-act="signout">Sign out</button></div>`;
 }
 
 /* ---------- staff hub ---------- */
@@ -752,11 +770,10 @@ const ACT = {
       ['ntitle', 'nstart', 'nplace', 'narea', 'nwhat', 'ninp', 'nasg'].forEach(k => delete S.form[k]);
     }, 'Published');
   },
-  tournext() { S.tour = Math.min(TOUR.length - 1, S.tour + 1); paintTour(true); },
-  tourback() { S.tour = Math.max(0, S.tour - 1); paintTour(true); },
-  tourend() { S.tour = null; try { localStorage.setItem('tb_tour', '1'); } catch (e) {} paintTour(true); },
-  tourgo() { ACT.tourend(); S.tab = 'me'; ACT.bulk(); },
-  tour() { S.tour = 0; paintTour(true); },
+  tournext() { S.tour = Math.min(GUIDE.length - 1, S.tour + 1); S.keepScroll = true; render(); },
+  tourend() { guideSave(S.tour); S.tour = null; S.tourClosed = true; S.keepScroll = true; render(); },
+  tourdone() { guideSave('done'); S.tour = null; S.keepScroll = true; render(); },
+  tour() { let v = ''; try { v = localStorage.getItem('tb_tour') || ''; } catch (e) {} S.tour = /^\d+$/.test(v) && +v < GUIDE.length - 1 ? +v : 0; S.tourAt = -1; S.view = null; render(); },
   host() { run(() => API.rpc('offer_host'), 'The campaign has been told'); },
   calon() { const u = String(F('calurl')).trim(); if (!u) return toast('Paste the link first'); run(async () => { await API.rpc('staff_set_calendar', { p_url: u }); delete S.form.calurl; }, 'Calendar connected'); },
   calsync() { run(() => API.rpc('staff_sync_calendar'), 'Checked the calendar'); },
