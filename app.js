@@ -415,6 +415,7 @@ const PLINK = {
   ig: ['Open Instagram', 'https://www.instagram.com/'], fb: ['Open Facebook', 'https://www.facebook.com/'], nd: ['Open Nextdoor', 'https://nextdoor.com/news_feed/'],
   x: ['Open X with the text', t => 'https://x.com/intent/post?text=' + encodeURIComponent(t)], bsky: ['Open Bluesky with the text', t => 'https://bsky.app/intent/compose?text=' + encodeURIComponent(t)]
 };
+const LIMIT = { x: 280, bsky: 300 };
 const liveKits = () => S.kits.filter(k => k.active);
 const curKit = () => liveKits().find(k => k.id === S.form.skit) || liveKits()[0] || null;
 /* the kit's pictures, fetched once and kept ready so one tap can hand them to the phone */
@@ -435,8 +436,11 @@ function pShare() {
   <div class="card"><h3>1. Where are you posting?</h3><div class="chips plats">${PLAT.map(x => `<button class="chip${p === x[0] ? ' on' : ''}" data-setf="splat" data-val="${x[0]}">${ic(x[2])} ${x[1]}</button>`).join('')}</div>
   ${p === 'board' ? `<p class="note" style="margin-top:8px" id="wherenote">Boards that count: ${boards.map(esc).join(', ')}. The post must have a public link.</p>` : ''}</div>
   ${P ? `<div class="card" id="kitcard"><h3>2. Get your post ready</h3>
-    ${kits.length > 1 ? `<div class="chips" id="kitpick" style="margin-bottom:8px">${kits.map(k => `<button class="chip${kit && kit.id === k.id ? ' on' : ''}" data-setf="skit" data-val="${k.id}">${esc(k.title)}</button>`).join('')}</div>` : ''}
+    ${kits.length > 1 ? `<p class="lbl">Pick a template</p><div class="list tpick" id="kitpick">${kits.map(k => { const on = kit && kit.id === k.id, over = LIMIT[p] && k.body.length > LIMIT[p];
+      return `<button class="row${on ? ' on' : ''}" data-setf="skit" data-val="${k.id}" aria-pressed="${on}"><i class="radio" aria-hidden="true"></i><div class="tx"><div class="nm">${esc(k.title)}</div><div class="ad">${esc(k.body)}</div></div><div class="rt"><span class="pill ${k.images.length ? 'blue' : 'mute'}">${k.images.length ? k.images.length + (k.images.length === 1 ? ' picture' : ' pictures') : 'Text only'}</span>${over ? `<span class="pill warn">Too long for ${esc(P[1])}</span>` : ''}</div></button>`; }).join('')}</div>
+    <p class="lbl" style="margin-top:10px">Your post${kit ? ': ' + esc(kit.title) : ''}</p>` : ''}
     <div class="msgbox" id="posttext">${esc(text)}</div>
+    ${LIMIT[p] && text.length > LIMIT[p] ? `<p class="note" id="toolong" style="margin-top:4px">This is ${text.length} characters. ${esc(P[1])} allows ${LIMIT[p]}, so pick a shorter template or trim it after you paste.</p>` : ''}
     ${imgs.length ? `<div class="thumbs" id="kitimgs">${imgs.map(i => `<img src="${esc(API.fileUrl(i))}" alt="Picture to post">`).join('')}</div>` : ''}
     <div class="acts"><button class="btn" data-act="kitgo">${imgs.length ? `Copy the text and save the ${imgs.length === 1 ? 'picture' : imgs.length + ' pictures'}` : 'Copy the text'}</button>
     ${link ? `<a class="btn ghost" id="openplat" target="_blank" rel="noopener" href="${esc(typeof link[1] === 'function' ? link[1](text) : link[1])}">${link[0]}</a>` : ''}</div>
@@ -488,7 +492,7 @@ async function loadHub() {
 function pHub() {
   const H = S.hub, sec = S.view.sec || 'over';
   if (!H) return `<p class="spin">Loading…</p>`;
-  const tabs = `<h2>Staff hub</h2><div class="hubnav">${[['over', 'Overview'], ['people', 'Supporters'], ['outreach', 'Outreach record'], ['actions', 'Actions'], ['kits', 'Share kits'], ['voters', 'Voter list']].map(([k, l]) => `<button class="chip${sec === k ? ' on' : ''}" data-hsec="${k}">${l}</button>`).join('')}</div>`;
+  const tabs = `<h2>Staff hub</h2><div class="hubnav">${[['over', 'Overview'], ['people', 'Supporters'], ['outreach', 'Outreach record'], ['actions', 'Actions'], ['kits', 'Post templates'], ['voters', 'Voter list']].map(([k, l]) => `<button class="chip${sec === k ? ' on' : ''}" data-hsec="${k}">${l}</button>`).join('')}</div>`;
   const tname = id => (S.teams.find(t => t.id === id) || {}).name || '';
   if (sec === 'over') {
     const o = H.over, t = (n, l) => `<div class="tile"><b>${n}</b><span>${l}</span></div>`;
@@ -505,15 +509,19 @@ function pHub() {
     <div class="card scroll"><table class="t" id="ptable"><tr><th>Name</th><th>Email</th><th>Team</th><th>Role</th><th>Status</th><th>Last active</th><th></th></tr>${H.people.filter(p => p.status !== 'pending').map(p => `<tr><td>${esc(p.first_name + ' ' + p.last_name)}</td><td>${esc(p.email)}</td><td>${esc(tname(p.team_id))}</td><td>${esc(p.role)}</td><td>${esc(p.status)}</td><td>${p.user_id ? esc(day(p.last_active_at)) : 'Not signed in yet'}</td><td>${p.id === S.me.id ? '' : p.status === 'approved' ? `<button class="btn small ghost" data-status="paused" data-sid="${p.id}">Pause</button>` : `<button class="btn small ghost" data-status="approved" data-sid="${p.id}">Resume</button>`}</td></tr>`).join('')}</table></div>`;
   }
   if (sec === 'outreach') return tabs + `<div class="card scroll"><table class="t" id="otable"><tr><th>When</th><th>Supporter</th><th>Person</th><th>Voter record</th><th>How</th><th>Reply</th><th>Status</th><th>With now</th></tr>${H.outreach.map(o => `<tr><td>${esc(day(o.at))}</td><td>${esc(o.supporter)}</td><td>${esc(o.contact || 'Removed from list')}</td><td>${esc(o.crm_key || 'Not matched')}</td><td>${esc(o.offline ? 'Talked · ' : '')}${esc(VIA[o.channel] || o.channel)}${o.bulk ? ' (several)' : ''}</td><td>${o.replied_at ? 'Replied' : 'No reply'}</td><td>${o.hold ? 'Resting' : ''}</td><td>${esc(o.holder || '')}</td></tr>`).join('') || '<tr><td colspan="8">No outreach yet.</td></tr>'}</table></div>`;
-  if (sec === 'kits') return tabs + `<div class="card" id="kitform"><h3>New share kit</h3><p>A caption and up to 10 pictures for supporters to post. Supporters get the caption on their clipboard and the pictures in their photos in one tap. Anyone with a picture's web address can open it, so upload only what is meant to be public.</p>
+  if (sec === 'kits') return tabs + `<div class="card" id="kitform"><h3>New post template</h3><p>A caption and up to 10 pictures for supporters to post. On Share, supporters pick from the templates showing here, newest first. They get the caption on their clipboard and the pictures in their photos in one tap. Anyone with a picture's web address can open it, so upload only what is meant to be public.</p>
     <label class="f">Name<input type="text" data-f="ktitle" value="${esc(F('ktitle'))}" placeholder="For example, Launch week"></label>
     <label class="f">Caption<textarea data-f="kbody" placeholder="What supporters will post">${esc(F('kbody'))}</textarea></label>
     <label class="f">Pictures, in the order to post them (JPG or PNG)<input type="file" id="kitfiles" accept="image/jpeg,image/png,image/webp" multiple></label>
     <p class="note" id="kitpicked">${S.kitPick && S.kitPick.length ? S.kitPick.length + ' chosen' : ''}</p>
-    <div class="acts"><button class="btn" data-act="ksave">Publish the kit</button></div></div>
-  ${S.kits.map(k => `<div class="card" data-kitcard="${k.id}"><h3>${esc(k.title)} <span class="pill ${k.active ? 'good' : 'mute'}">${k.active ? 'Showing to supporters' : 'Hidden'}</span></h3><div class="msgbox">${esc(k.body)}</div>
+    <div class="acts"><button class="btn" data-act="ksave">Publish the template</button></div></div>
+  ${S.kits.map(k => S.kitEdit === k.id ? `<div class="card" data-kitcard="${k.id}"><h3>Edit template</h3>
+    <label class="f">Name<input type="text" data-f="etitle" value="${esc(F('etitle'))}"></label><label class="f">Caption<textarea data-f="ebody">${esc(F('ebody'))}</textarea></label>
+    <p class="note">${k.images.length ? 'The pictures stay as they are. To change pictures, publish a new template and hide this one.' : 'To add pictures, publish a new template and hide this one.'}</p>
+    <div class="acts"><button class="btn small" data-act="kupdate">Save changes</button><button class="btn small quiet" data-act="kcancel">Cancel</button></div></div>`
+    : `<div class="card" data-kitcard="${k.id}"><h3>${esc(k.title)} <span class="pill ${k.active ? 'good' : 'mute'}">${k.active ? 'Showing to supporters' : 'Hidden'}</span></h3><div class="msgbox">${esc(k.body)}</div>
     ${k.images.length ? `<div class="thumbs">${k.images.map(i => `<img src="${esc(API.fileUrl(i))}" alt="">`).join('')}</div>` : '<p class="note">No pictures.</p>'}
-    <div class="acts"><button class="btn small ghost" data-kit="${k.id}" data-to="${k.active ? 0 : 1}">${k.active ? 'Hide' : 'Show'}</button></div></div>`).join('') || '<div class="card"><p>No kits yet. Until there is one, supporters see a standard caption with no pictures.</p></div>'}`;
+    <div class="acts"><button class="btn small ghost" data-act="kedit" data-id="${k.id}">Edit</button><button class="btn small ghost" data-kit="${k.id}" data-to="${k.active ? 0 : 1}">${k.active ? 'Hide' : 'Show'}</button></div></div>`).join('') || '<div class="card"><p>No templates yet. Until there is one, supporters see a standard caption with no pictures.</p></div>'}`;
   if (sec === 'voters') {
     const vs = H.voters || {}, L = S.vload;
     return tabs + `<div class="card" id="vcard"><h3>Ward 4 voter list</h3><p><b id="vcount">${(vs.voters || 0).toLocaleString('en-US')}</b> voters loaded${vs.voters ? ` · ${vs.neighborhoods} neighborhoods · ${(vs.usually || 0).toLocaleString('en-US')} usually vote` : ''}.</p>
@@ -632,7 +640,7 @@ const ACT = {
   saveme() { run(() => API.rpc('update_profile', { p: { preferred_name: S.form.mpref ?? S.me.preferred_name, phone: S.form.mphone ?? S.me.phone, team: S.form.mteam ?? (S.teams.find(x => x.id === S.me.team_id) || {}).name ?? '' } }).then(() => { delete S.form.mpref; delete S.form.mphone; delete S.form.mteam; }), 'Saved'); },
   ksave() {
     const title = String(F('ktitle')).trim(), body = String(F('kbody')).trim(), files = S.kitPick || [];
-    if (!title || !body) return toast('Give the kit a name and a caption');
+    if (!title || !body) return toast('Give the template a name and a caption');
     if (files.length > 10) return toast('Up to 10 pictures');
     if (files.some(f => f.size > 8388608 || !/^image\/(jpeg|png|webp)$/.test(f.type))) return toast('Pictures must be JPG, PNG or WebP, under 8 MB each');
     run(async () => {
@@ -640,7 +648,14 @@ const ACT = {
       for (const f of files) { const path = 'kits/' + crypto.randomUUID().replace(/-/g, '').slice(0, 20) + '.' + ({ 'image/png': 'png', 'image/webp': 'webp' }[f.type] || 'jpg'); await API.upload(path, f); paths.push(path); }
       await API.rpc('staff_save_kit', { p: { title, body, images: paths } });
       delete S.form.ktitle; delete S.form.kbody; S.kitPick = null;
-    }, 'Kit published');
+    }, 'Template published');
+  },
+  kedit(el) { const k = S.kits.find(x => x.id === el.dataset.id); if (!k) return; S.kitEdit = k.id; S.form.etitle = k.title; S.form.ebody = k.body; S.keepScroll = true; render(); },
+  kcancel() { S.kitEdit = null; S.keepScroll = true; render(); },
+  kupdate() {
+    const title = String(F('etitle')).trim(), body = String(F('ebody')).trim(), id = S.kitEdit;
+    if (!title || !body) return toast('Give the template a name and a caption');
+    run(async () => { await API.rpc('staff_save_kit', { p: { id, title, body } }); S.kitEdit = null; S.keepScroll = true; }, 'Saved');
   },
   vsearch() { API.rpc('staff_voter_search', { p_q: F('vq') }).then(r => { S.vres = r; S.keepScroll = true; render(); }, e => toast(e.message)); },
   hub() { S.vres = null; S.view = { v: 'hub', sec: 'over' }; S.hub = null; render(); loadHub().then(render, e => { toast(e.message); S.view = null; render(); }); },
