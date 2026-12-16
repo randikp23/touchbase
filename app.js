@@ -100,6 +100,7 @@ async function refresh() {
   const r = await API.rpc('me');
   S.state = r.state; S.me = r.me || null; S.staff = !!r.staff; S.points = r.points || 0;
   if (S.state !== 'approved') return;
+  if (S.tour === undefined) { let seen = false; try { seen = localStorage.getItem('tb_tour') === '1'; } catch (e) {} S.tour = seen ? null : 0; }
   store.set(JOIN_KEY, null);
   const [base, teams, lists, settings, actions, signups, pts, posts, kits] = await Promise.all([
     API.rpc('my_base'), API.list('teams'), API.list('lists'), API.list('settings'),
@@ -135,6 +136,25 @@ function render() {
   body.innerHTML = page();
   body.scrollTop = S.keepScroll ? keep : 0; S.keepScroll = false;
   if (signedIn && !S.view && S.tab === 'share' && F('splat') && curKit() && curKit().images.length) kitFiles(curKit());
+  paintTour(signedIn);
+}
+/* ---------- first visit: a short walk through the app. Shown once on a device; "Show me around" on Me brings it back. ---------- */
+const TOUR = [
+  ['star', 'Welcome to TouchBase', n => `Hi ${n}. You help Karim most by reaching the people you already know. Here is how it works, in about a minute.`],
+  ['plus', 'First, add your people', () => 'Go to <b>Me</b> and open <b>Bulk contact upload</b>. Pick the contacts file from your phone. TouchBase checks each name against the Ward 4 voter list and shows who is registered.'],
+  ['check', 'Confirm who is who', () => 'Tick the people you want and add them to <b>My base</b>. If someone you know is in Ward 4 shows as not found, open them and tap to check: a nickname or an earlier last name is usually why.'],
+  ['chat', 'Send your first text', () => 'In <b>My base</b>, tap a name, or tap <b>Text several people at once</b>. The message is written for you with each person’s first name. It goes from your own phone, so you press Send.'],
+  ['share', 'Share with your network', () => 'On <b>Share</b>, pick where you are posting and choose a template. One tap copies the text and saves the pictures. Paste the link to your post to get your points.'],
+  ['cal', 'Actions: show up, and one assignment a week', () => '<b>Actions</b> lists events and shifts you can join in person. It also holds <b>this week’s assignment</b>: one thing to do from your phone, such as sharing a post about last week’s canvass or telling people about an event coming up.']
+];
+function paintTour(signedIn) {
+  let el = $('#tour'); const on = signedIn && S.tour != null;
+  if (!on) { if (el) el.remove(); return; }
+  if (!el) { el = document.createElement('div'); el.id = 'tour'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'A quick look around TouchBase'); document.body.appendChild(el); }
+  const i = Math.max(0, Math.min(TOUR.length - 1, S.tour)), [icon, title, text] = TOUR[i], last = i === TOUR.length - 1;
+  el.innerHTML = `<div class="tourcard"><button class="btn quiet toursk" data-act="tourend">Skip</button><div class="touric">${ic(icon)}</div><h3 id="tourh">${esc(title)}</h3><p id="tourp">${text(esc(myName()))}</p>
+    <div class="tourdots" aria-hidden="true">${TOUR.map((x, k) => `<i class="${k === i ? 'on' : ''}"></i>`).join('')}</div>
+    <div class="acts">${i ? '<button class="btn ghost" data-act="tourback">Back</button>' : ''}${last ? '<button class="btn" data-act="tourgo">Add my contacts</button><button class="btn ghost" data-act="tourend">Look around first</button>' : '<button class="btn" data-act="tournext">Next</button>'}</div><p class="note" style="margin:8px 0 0">${i + 1} of ${TOUR.length}</p></div>`;
 }
 function page() {
   if (S.state === 'loading') return `<p class="spin">Loading…</p>`;
@@ -505,7 +525,7 @@ function pMe() {
   ['bulk', 'plus', 'Bulk contact upload', 'Add many people from a contacts file', null], ['inv', 'link', 'Invite a friend to TouchBase', 'Your personal link', inv], ['mine', 'me', 'My details', 'Name, number, neighborhood', mineD]];
   return `<h2>Me</h2>${S.staff ? `<button class="msec" id="hubbtn" data-act="hub">${ic('check')}<span><b>Staff hub</b><small>Approve supporters, outreach record, actions</small></span></button>` : ''}
   ${secs.map(([k, i, b, s, html]) => `<button class="msec${sec === k ? ' on' : ''}" id="ms-${k}" data-msec="${k}">${ic(i)}<span><b>${b}</b><small>${s}</small></span></button>${sec === k && html ? `<div class="card">${html}</div>` : ''}`).join('')}
-  <div class="acts"><button class="btn quiet" data-act="signout">Sign out</button></div>`;
+  <div class="acts"><button class="btn quiet" id="tourbtn" data-act="tour">Show me around</button><button class="btn quiet" data-act="signout">Sign out</button></div>`;
 }
 
 /* ---------- staff hub ---------- */
@@ -732,6 +752,11 @@ const ACT = {
       ['ntitle', 'nstart', 'nplace', 'narea', 'nwhat', 'ninp', 'nasg'].forEach(k => delete S.form[k]);
     }, 'Published');
   },
+  tournext() { S.tour = Math.min(TOUR.length - 1, S.tour + 1); paintTour(true); },
+  tourback() { S.tour = Math.max(0, S.tour - 1); paintTour(true); },
+  tourend() { S.tour = null; try { localStorage.setItem('tb_tour', '1'); } catch (e) {} paintTour(true); },
+  tourgo() { ACT.tourend(); S.tab = 'me'; ACT.bulk(); },
+  tour() { S.tour = 0; paintTour(true); },
   host() { run(() => API.rpc('offer_host'), 'The campaign has been told'); },
   calon() { const u = String(F('calurl')).trim(); if (!u) return toast('Paste the link first'); run(async () => { await API.rpc('staff_set_calendar', { p_url: u }); delete S.form.calurl; }, 'Calendar connected'); },
   calsync() { run(() => API.rpc('staff_sync_calendar'), 'Checked the calendar'); },

@@ -61,3 +61,11 @@ a.btn{text-decoration:none;display:inline-block}
 /* Actions: section headings between groups of cards */
 .asub{margin:6px 2px 0;font-size:14.5px}
 #asgbox,#asigned,#aasked,#aall{display:flex;flex-direction:column;gap:10px}
+
+/* first-visit walkthrough */
+#tour{position:fixed;inset:0;z-index:60;background:rgba(16,24,58,.45);display:flex;align-items:center;justify-content:center;padding:18px}
+.tourcard{position:relative;width:100%;max-width:400px;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:22px 18px 16px;box-shadow:0 18px 50px rgba(16,24,58,.25)}
+.tourcard h3{font-size:18px;margin:10px 0 6px}.tourcard p{font-size:14.5px;line-height:1.45;margin:0;color:var(--fg2)}.tourcard p b{color:var(--fg)}
+.touric{width:44px;height:44px;border-radius:50%;background:var(--brand);display:grid;place-items:center}.touric .ic2{width:22px;height:22px;color:#fff}
+.toursk{position:absolute;top:10px;right:10px}
+.tourdots{display:flex;gap:6px;margin:14px 0 2px}.tourdots i{width:7px;height:7px;border-radius:50%;background:var(--line)}.tourdots i.on{background:var(--brand);width:18px;border-radius:4px}
