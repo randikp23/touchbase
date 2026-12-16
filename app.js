@@ -597,13 +597,14 @@ function pHub() {
     ${S.vres ? `<div class="scroll" style="margin-top:10px"><table class="t" id="vtable"><tr><th>Name</th><th>Address</th><th>Neighborhood</th><th>Precinct</th><th>Usually votes</th></tr>${S.vres.map(x => `<tr><td>${esc(vname({ first: x.first_name, mi: x.middle_initial, last: x.last_name, suffix: x.suffix }))}</td><td>${esc(x.address || '')}${x.unit ? ' · ' + esc(x.unit) : ''}</td><td>${esc(x.neighborhood || '')}</td><td>${esc(x.precinct || '')}</td><td>${x.usually_votes ? 'Yes' : 'No'}</td></tr>`).join('') || '<tr><td colspan="5">No voter matches.</td></tr>'}</table></div>` : ''}</div>`;
   }
   const kinds = Object.entries(ATYPES);
-  return tabs + calCard(H.cal || {}) + `<div class="card"><h3>Add an action</h3><label class="f">Title<input type="text" data-f="ntitle" value="${esc(F('ntitle'))}"></label>
+  return tabs + calCard(H.cal || {}) + `<details class="dd" id="addact"${S.addOpen || F('ntitle') || F('nplace') || F('nwhat') ? ' open' : ''}><summary>Add an action</summary><div class="in"><div class="card" style="margin-top:8px"><label class="f">Title<input type="text" data-f="ntitle" value="${esc(F('ntitle'))}"></label>
     <div class="two2"><label class="f">Kind<select data-f="nkind">${kinds.map(([k, l]) => opt(k, l, F('nkind') || 'mg')).join('')}</select></label><label class="f">Starts<input type="datetime-local" data-f="nstart" value="${esc(F('nstart'))}"></label></div>
     <div class="two2"><label class="f">Place<input type="text" data-f="nplace" value="${esc(F('nplace'))}"></label><label class="f">Neighborhood<input type="text" data-f="narea" value="${esc(F('narea'))}"></label></div>
     <label class="f">What to expect<input type="text" data-f="nwhat" value="${esc(F('nwhat'))}"></label>
     <div class="two2"><label class="f">Points for signing up<input type="number" data-f="nrsvp" value="${esc(F('nrsvp') || '5')}"></label><label class="f">Points for taking part<input type="number" data-f="natt" value="${esc(F('natt') || '30')}"></label></div>
     <label class="cb"><input type="checkbox" data-f="ninp" ${F('ninp') ? 'checked' : ''}> In person (navy points)</label><label class="cb"><input type="checkbox" data-f="nasg" ${F('nasg') ? 'checked' : ''}> This week's assignment</label>
-    <div class="acts"><button class="btn" data-act="nsave">Add and publish</button></div></div>
+    <label class="f">Email to tell when someone signs up (optional)<input type="email" data-f="nnotify" value="${esc(F('nnotify'))}" placeholder="${esc((H.cal || {}).notify || 'Uses the campaign’s address')}"></label>
+    <div class="acts"><button class="btn" data-act="nsave">Add and publish</button></div></div></div></details>
   ${S.actions.map(a => {
     const su = S.allSignups.filter(s => s.action_id === a.id && s.status !== 'cancelled');
     if (S.actEdit === a.id) return actEditCard(a, kinds);
@@ -626,20 +627,28 @@ function hubAttention(H) {
     ${fresh.length ? `<p style="margin-top:${hosts.length ? 8 : 0}px"><b>${fresh.length}</b> ${fresh.length === 1 ? 'sign-up' : 'sign-ups'} in the last 7 days.</p>${fresh.slice(0, 6).map(x => `<div class="linkrow"><span>${esc(who(x.supporter_id))}<small>${esc(act(x.action_id))} · signed up ${esc(day(x.at))}</small></span></div>`).join('')}<div class="acts"><button class="btn small ghost" data-hsec="actions">Open Actions to confirm who came</button></div>` : ''}</div>`;
 }
 /* the campaign calendar: connected once by an admin with the calendar's private iCal link, then read every 15 minutes */
-function calCard(cal) {
-  const admin = S.me.role === 'admin', L = cal.last || {}, bad = cal.last_ok === false, n = (x, w) => x + ' ' + w + (x === 1 ? '' : 's');
-  const left = cal.last_ok ? [L.all_day_left_out ? n(L.all_day_left_out, 'all-day event') + ' left out' : '', L.repeats_first_date_only ? n(L.repeats_first_date_only, 'monthly or yearly repeat') + ' brought in for the first date only' : ''].filter(Boolean).join(' · ') : '';
-  return `<div class="card" id="calcard"><h3>Campaign calendar${cal.connected ? ` <span class="pill ${bad ? 'warn' : 'good'}">${bad ? 'Could not be read' : 'Connected'}</span>` : ''}</h3>
-    ${cal.connected ? `<p>TouchBase reads ${esc(CALHOST(cal.host))} every 15 minutes.${cal.last_at ? ' Last checked ' + esc(when(cal.last_at)) + '.' : ''}</p>
-      ${bad ? `<p id="calerr">${esc(L.error || 'The calendar could not be reached.')} The actions already here are unchanged.</p>` : `<p id="calcount"><b>${cal.upcoming || 0}</b> upcoming from the calendar · <b>${cal.hidden || 0}</b> hidden, waiting for you to publish.</p>`}
-      ${left ? `<p class="note">${esc(left)}.</p>` : ''}
-      <p class="note">New events arrive hidden. Open Edit to set the kind, points and what to expect, then Publish. The title, time and place follow the calendar; the calendar's notes are never copied.</p>
-      <div class="acts"><button class="btn small" data-act="calsync">Check now</button>${admin ? '<button class="btn small quiet" data-act="caloff">Disconnect</button>' : ''}</div>`
-    : admin ? `<p>Connect a Google or Outlook calendar and its events show up here as hidden actions for you to publish.</p>
+function calCard(C) {
+  const admin = S.me.role === 'admin', cals = C.calendars || [], n = (x, w) => x + ' ' + w + (x === 1 ? '' : 's');
+  const one = c => { const L = c.last || {}, bad = c.last_ok === false;
+    const left = c.last_ok ? [L.all_day_left_out ? n(L.all_day_left_out, 'all-day event') + ' left out' : '', L.repeats_first_date_only ? n(L.repeats_first_date_only, 'monthly or yearly repeat') + ' brought in for the first date only' : ''].filter(Boolean).join(' · ') : '';
+    return `<div class="linkrow" data-cal="${c.id}"><span><b>${esc(c.label)}</b> · ${esc(CALHOST(c.host))} <span class="pill ${bad ? 'warn' : 'good'}">${bad ? 'Could not be read' : 'Connected'}</span>
+      <small>${bad ? esc(L.error || 'The calendar could not be reached.') + ' The actions already here are unchanged.' : `${c.upcoming || 0} upcoming · ${c.hidden || 0} hidden, waiting for you to publish`}${c.last_at ? ' · checked ' + esc(when(c.last_at)) : ''}${left ? ' · ' + esc(left) : ''}</small>
+      <small>Sign-ups for its events go to ${c.notify ? `<b>${esc(c.notify)}</b>` : 'the campaign’s address'}</small></span>${admin ? `<button class="btn small quiet" data-caloff="${c.id}">Disconnect</button>` : ''}</div>`; };
+  const addOpen = S.calAdd || F('calurl') || F('calname') || F('calemail');
+  return `<div class="card" id="calcard"><h3>Campaign calendars</h3>
+    ${cals.length ? `<p>TouchBase reads ${cals.length === 1 ? 'this calendar' : 'these calendars'} every 15 minutes. New events arrive hidden: open Edit to set the kind, points and what to expect, then Publish. The title, time and place follow the calendar; its notes are never copied.</p>${cals.map(one).join('')}<div class="acts"><button class="btn small" data-act="calsync">Check now</button></div>`
+      : `<p>No calendar is connected yet.${admin ? ' Connect a Google or Outlook calendar and its events show up here as hidden actions for you to publish.' : ' An admin can connect one.'}</p>`}
+    ${admin ? `<details class="dd" id="caladd" style="margin-top:10px"${addOpen ? ' open' : ''}><summary>Connect ${cals.length ? 'another' : 'a'} calendar</summary><div class="in">
+      <label class="f" style="margin-top:8px">Whose calendar is it?<input type="text" data-f="calname" value="${esc(F('calname'))}" placeholder="For example, Field director"></label>
       <label class="f">The calendar's private iCal link<input type="url" data-f="calurl" value="${esc(F('calurl'))}" placeholder="https://calendar.google.com/calendar/ical/…/basic.ics" autocomplete="off"></label>
+      <label class="f">Email to tell when someone signs up for its events<input type="email" data-f="calemail" value="${esc(F('calemail'))}" placeholder="Leave empty to use the calendar's own address"></label>
       <div class="acts"><button class="btn" data-act="calon">Connect the calendar</button></div>
-      <p class="note">Google Calendar: in the calendar's settings, copy "Secret address in iCal format". Outlook: publish the calendar and copy its ICS link. Anyone who has this link can read the whole calendar, so paste it only here.</p>`
-      : '<p>No calendar is connected yet. An admin can connect one.</p>'}</div>`;
+      <p class="note">Google Calendar: in the calendar's settings, copy "Secret address in iCal format". Outlook: publish the calendar and copy its ICS link. Anyone who has this link can read the whole calendar, so paste it only here.</p></div></details>` : ''}</div>
+  <div class="card" id="notifycard"><h3>Who is told about sign-ups</h3>
+    <p>When a supporter signs up for an action, TouchBase writes a message to the address set on that action. If there is none, it goes to the action's calendar address, and otherwise to the campaign's address here. Offers to host go to the campaign's address.</p>
+    <label class="f">The campaign's address<input type="email" data-f="nemail" value="${esc(S.form.nemail !== undefined ? S.form.nemail : (C.notify || ''))}" placeholder="crm@…"${admin ? '' : ' disabled'}></label>
+    ${admin ? '<div class="acts"><button class="btn small" data-act="nset">Save</button></div>' : ''}
+    <p class="note" id="nwait"><b>${C.waiting || 0}</b> waiting to be sent · <b>${C.sent || 0}</b> sent.${C.waiting && !C.sent ? ' Email sending is not connected yet, so these messages are being kept, not sent. Until it is, watch “Needs a follow-up” on the Overview.' : ''}</p></div>`;
 }
 function actEditCard(a, kinds) {
   const E = k => F('e_' + k), cal = !!a.cal_uid;
@@ -649,6 +658,7 @@ function actEditCard(a, kinds) {
     <div class="two2"><label class="f">Kind<select data-f="e_kind">${kinds.map(([k, l]) => opt(k, l, E('kind'))).join('')}</select></label><label class="f">Neighborhood<input type="text" data-f="e_area" value="${esc(E('area'))}"></label></div>
     <label class="f">What to expect<input type="text" data-f="e_what" value="${esc(E('what'))}"></label>
     <label class="f">Link for details or sign-up (optional)<input type="url" data-f="e_link" value="${esc(E('link'))}" placeholder="https://…"></label>
+    <label class="f">Email to tell when someone signs up (optional)<input type="email" data-f="e_notify" value="${esc(E('notify'))}" placeholder="${esc(cal ? 'Uses its calendar’s address' : ((S.hub.cal || {}).notify || 'Uses the campaign’s address'))}"></label>
     <div class="two2"><label class="f">Points for signing up<input type="number" data-f="e_rsvp" value="${esc(E('rsvp'))}"></label><label class="f">Points for taking part<input type="number" data-f="e_att" value="${esc(E('att'))}"></label></div>
     <label class="cb"><input type="checkbox" data-f="e_inp" ${E('inp') ? 'checked' : ''}> In person (navy points)</label><label class="cb"><input type="checkbox" data-f="e_asg" ${E('asg') ? 'checked' : ''}> This week's assignment</label><label class="cb"><input type="checkbox" data-f="e_full" ${E('full') ? 'checked' : ''}> Full: no more sign-ups</label>
     <div class="acts"><button class="btn small" data-act="asave">Save</button>${a.published ? '' : '<button class="btn small ghost" data-act="asavepub">Save and publish</button>'}<button class="btn small quiet" data-act="acancel">Cancel</button></div></div>`;
@@ -766,8 +776,8 @@ const ACT = {
   nsave() {
     if (!F('ntitle')) return toast('Give it a title');
     run(async () => {
-      await API.rpc('staff_save_action', { p: { title: F('ntitle'), kind: F('nkind') || 'mg', inperson: !!F('ninp'), starts_at: F('nstart') ? new Date(F('nstart')).toISOString() : null, place: F('nplace'), area: F('narea'), what: F('nwhat'), points_rsvp: +(F('nrsvp') || 5), points_attend: +(F('natt') || 30), is_assignment: !!F('nasg'), published: true } });
-      ['ntitle', 'nstart', 'nplace', 'narea', 'nwhat', 'ninp', 'nasg'].forEach(k => delete S.form[k]);
+      const tell = String(F('nnotify') || '').trim(), id = await API.rpc('staff_save_action', { p: { title: F('ntitle'), kind: F('nkind') || 'mg', inperson: !!F('ninp'), starts_at: F('nstart') ? new Date(F('nstart')).toISOString() : null, place: F('nplace'), area: F('narea'), what: F('nwhat'), points_rsvp: +(F('nrsvp') || 5), points_attend: +(F('natt') || 30), is_assignment: !!F('nasg'), published: true } });
+      if (tell) await API.rpc('staff_set_notify', { p: { action: id, email: tell } }); ['ntitle', 'nstart', 'nplace', 'narea', 'nwhat', 'ninp', 'nasg', 'nnotify'].forEach(k => delete S.form[k]); S.addOpen = false;
     }, 'Published');
   },
   tournext() { S.tour = Math.min(GUIDE.length - 1, S.tour + 1); S.keepScroll = true; render(); },
@@ -775,11 +785,11 @@ const ACT = {
   tourdone() { guideSave('done'); S.tour = null; S.keepScroll = true; render(); },
   tour() { let v = ''; try { v = localStorage.getItem('tb_tour') || ''; } catch (e) {} S.tour = /^\d+$/.test(v) && +v < GUIDE.length - 1 ? +v : 0; S.tourAt = -1; S.view = null; render(); },
   host() { run(() => API.rpc('offer_host'), 'The campaign has been told'); },
-  calon() { const u = String(F('calurl')).trim(); if (!u) return toast('Paste the link first'); run(async () => { await API.rpc('staff_set_calendar', { p_url: u }); delete S.form.calurl; }, 'Calendar connected'); },
-  calsync() { run(() => API.rpc('staff_sync_calendar'), 'Checked the calendar'); },
-  caloff() { run(() => API.rpc('staff_set_calendar', { p_url: '' }), 'Calendar disconnected'); },
+  calon() { const u = String(F('calurl')).trim(); if (!u) return toast('Paste the link first'); run(async () => { await API.rpc('staff_add_calendar', { p_url: u, p_label: F('calname'), p_email: F('calemail') }); ['calurl', 'calname', 'calemail'].forEach(k => delete S.form[k]); S.calAdd = false; }, 'Calendar connected'); },
+  calsync() { run(() => API.rpc('staff_sync_calendar'), 'Checked the calendars'); },
+  nset() { run(async () => { await API.rpc('staff_set_notify', { p: { email: String(S.form.nemail !== undefined ? S.form.nemail : (((S.hub || {}).cal || {}).notify || '')).trim() } }); delete S.form.nemail; }, 'Saved'); },
   aedit(el) { const a = S.actions.find(x => x.id === el.dataset.id); if (!a) return; S.actEdit = a.id;
-    Object.assign(S.form, { e_title: a.title, e_start: localInput(a.starts_at), e_place: a.place || '', e_kind: a.kind, e_area: a.area || '', e_what: a.what || '', e_link: a.link || '', e_rsvp: String(a.points_rsvp), e_att: String(a.points_attend), e_inp: a.inperson, e_asg: a.is_assignment, e_full: a.is_full });
+    Object.assign(S.form, { e_title: a.title, e_start: localInput(a.starts_at), e_place: a.place || '', e_kind: a.kind, e_area: a.area || '', e_what: a.what || '', e_link: a.link || '', e_rsvp: String(a.points_rsvp), e_att: String(a.points_attend), e_inp: a.inperson, e_asg: a.is_assignment, e_full: a.is_full, e_notify: (((S.hub || {}).cal || {}).per_action || {})[a.id] || '' });
     S.keepScroll = true; render(); },
   acancel() { S.actEdit = null; S.keepScroll = true; render(); },
   asavepub() { ACT.asave(null, true); },
@@ -789,7 +799,8 @@ const ACT = {
     const p = { id: a.id, kind: E('kind'), area: E('area'), what: E('what'), link: link || null, points_rsvp: +(E('rsvp') || 0), points_attend: +(E('att') || 0), inperson: !!E('inp'), is_assignment: !!E('asg'), is_full: !!E('full') };
     if (!a.cal_uid) { if (!String(E('title') || '').trim()) return toast('Give it a title'); Object.assign(p, { title: E('title'), place: E('place'), starts_at: E('start') ? new Date(E('start')).toISOString() : null }); }
     if (pub) p.published = true;
-    run(async () => { await API.rpc('staff_save_action', { p }); S.actEdit = null; S.keepScroll = true; }, pub ? 'Saved and published' : 'Saved');
+    const was = (((S.hub || {}).cal || {}).per_action || {})[a.id] || '', now = String(E('notify') || '').trim();
+    run(async () => { await API.rpc('staff_save_action', { p }); if (now !== was) await API.rpc('staff_set_notify', { p: { action: a.id, email: now } }); S.actEdit = null; S.keepScroll = true; }, pub ? 'Saved and published' : 'Saved');
   },
   /* bulk upload */
   bulkall() { S.view.rows.forEach(r => r.on = !!(r.res && (r.res.registered || r.res.maybe))); S.keepScroll = true; render(); },
@@ -816,8 +827,10 @@ const ACT = {
   gsent() { const V = S.view, ids = sendPicked(V).map(c => c.id).slice(0, 50); run(async () => { await API.rpc('log_outreach', { p_contacts: ids, p_channel: 'group', p_kind: 'hello' }); S.view = null; S.tab = 'base'; }, 'Recorded for ' + ids.length + ' people'); }
 };
 
+/* a folded form stays as the person left it when the screen redraws */
+document.addEventListener('toggle', e => { const t = e.target; if (t && t.id === 'addact') S.addOpen = t.open; if (t && t.id === 'caladd') S.calAdd = t.open; }, true);
 document.addEventListener('click', e => {
-  const el = e.target.closest('[data-act],[data-atab],[data-awhen],[data-hostseen],[data-pick],[data-street],[data-home],[data-tab],[data-person],[data-fold],[data-setf],[data-asked],[data-sent],[data-reply],[data-rank],[data-int],[data-sv],[data-issue],[data-want],[data-psec],[data-msec],[data-mode],[data-afilter],[data-rsvp],[data-hsec],[data-status],[data-confirm],[data-publish],[data-kit]');
+  const el = e.target.closest('[data-act],[data-caloff],[data-atab],[data-awhen],[data-hostseen],[data-pick],[data-street],[data-home],[data-tab],[data-person],[data-fold],[data-setf],[data-asked],[data-sent],[data-reply],[data-rank],[data-int],[data-sv],[data-issue],[data-want],[data-psec],[data-msec],[data-mode],[data-afilter],[data-rsvp],[data-hsec],[data-status],[data-confirm],[data-publish],[data-kit]');
   if (!el) return; const d = el.dataset, V = S.view, c = V && V.v === 'person' ? byId(V.id) : null;
   const toggle = (arr, v) => arr.includes(v) ? arr.filter(x => x !== v) : [...arr, v];
   if (d.asked) { if (el.tagName !== 'A') e.preventDefault(); if (d.act) ACT[d.act](); setTimeout(() => { if (S.view && S.view.v === 'person') { S.view.asked = d.asked; S.keepScroll = true; render(); } }, el.tagName === 'A' ? 400 : 0); return; }
@@ -850,6 +863,7 @@ document.addEventListener('click', e => {
   if (d.mode) { V.mode = d.mode; V.text = undefined; S.keepScroll = true; return render(); }
   if (d.afilter) { S.afilter = d.afilter; return render(); }
   if (d.atab) { S.atab = d.atab; return render(); }
+  if (d.caloff) return run(() => API.rpc('staff_remove_calendar', { p_id: +d.caloff }), 'Calendar disconnected');
   if (d.awhen) { S.awhen = d.awhen; return render(); }
   if (d.hostseen) return run(() => API.rpc('staff_host_seen', { p_supporter: d.hostseen }), 'Marked as contacted');
   if (d.rsvp) return run(() => API.rpc('rsvp', { p_action: d.rsvp, p_going: d.going === '1' }), d.going === '1' ? 'You are signed up' : 'Cancelled');

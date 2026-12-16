@@ -73,3 +73,7 @@ a.btn{text-decoration:none;display:inline-block}
 .tourhl{outline:3px solid var(--sun);outline-offset:2px;border-radius:12px;animation:tourpulse 1.4s ease-in-out infinite;position:relative;z-index:1}
 @keyframes tourpulse{0%,100%{box-shadow:0 0 0 0 rgba(245,217,10,.55)}50%{box-shadow:0 0 0 8px rgba(245,217,10,0)}}
 @media (prefers-reduced-motion:reduce){.tourhl{animation:none}}
+
+/* Staff hub: the add-an-action form folds away */
+#addact>summary{font-weight:700;font-size:15px}
+#addact .card{border:0;padding:0;background:transparent}
