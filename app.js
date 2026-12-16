@@ -450,19 +450,43 @@ function pShare() {
 }
 
 /* ---------- Actions ---------- */
-function pActions() {
-  const f = S.afilter, A = S.actions.filter(a => a.published && (f === 'all' || (f === 'in') === a.inperson));
-  return `<h2>Actions</h2><div class="chips">${[['all', 'All'], ['on', 'Online or by phone'], ['in', 'In person']].map(([k, l]) => `<button class="chip${f === k ? ' on' : ''}" data-afilter="${k}">${l}</button>`).join('')}</div>
-  ${A.length ? A.map(a => {
-    const su = S.signups.find(s => s.action_id === a.id);
-    return `<div class="card" data-action="${a.id}">${a.is_assignment ? '<span class="pill star">This week\'s assignment</span> ' : ''}<span class="pill">${esc(ATYPES[a.kind] || '')}</span> <span class="pill ${a.inperson ? 'blue' : ''}">${a.inperson ? 'In person' : 'Online or by phone'}</span>
+const mySu = id => S.signups.find(x => x.action_id === id);
+const aTime = a => a.starts_at ? new Date(a.starts_at).getTime() : null;
+function actionCard(a, tint) {
+  const su = mySu(a.id);
+  return `<div class="card${tint ? ' tint' : ''}" data-action="${a.id}">${a.is_assignment ? '<span class="pill star">This week\'s assignment</span> ' : ''}<span class="pill">${esc(ATYPES[a.kind] || '')}</span> <span class="pill ${a.inperson ? 'blue' : ''}">${a.inperson ? 'In person' : 'Online or by phone'}</span>
     <h3 style="margin-top:6px">${esc(a.title)}</h3><p>${a.starts_at ? esc(when(a.starts_at)) : 'Any time'}${a.place ? ' · ' + esc(a.place) : a.area ? ' · ' + esc(a.area) : ''}</p>${a.what ? `<p>${esc(a.what)}</p>` : ''}
     <div class="apts">${ptsB(a.points_rsvp)} when you sign up ${ptsB(a.points_attend, a.inperson)} when the campaign confirms you ${a.inperson ? 'came' : 'did it'}</div>
     <div class="acts">${su && su.status === 'attended' ? '<span class="pill good">You took part</span>' : su && su.status === 'noshow' ? '<span class="pill mute">Marked as missed</span>'
         : su && su.status === 'going' ? `<span class="pill good">You are signed up</span><button class="btn quiet" data-rsvp="${a.id}" data-going="0">Cancel</button>`
           : a.is_full ? '<span class="pill mute">Full</span>' : `<button class="btn" data-rsvp="${a.id}" data-going="1">Sign up</button>`}
-    ${a.link ? `<a class="btn ghost" href="${esc(a.link)}" target="_blank" rel="noopener">Open link</a>` : ''}</div></div>`;
-  }).join('') : '<div class="card"><p>Nothing is posted yet. The campaign adds events and shifts here.</p></div>'}`;
+    ${a.kind === 'social' ? '<button class="btn ghost" data-tab="share">Open Share</button>' : ''}${a.link ? `<a class="btn ghost" href="${esc(a.link)}" target="_blank" rel="noopener">Open link</a>` : ''}</div></div>`;
+}
+const hostCard = () => S.me.host_offer_at
+  ? `<div class="card tint" id="hostc"><h3>Would you host one?</h3><p class="note" style="margin:0">You told the campaign you are interested. The campaign manager will be in touch within 2 days about a date.</p></div>`
+  : `<div class="card tint" id="hostc"><h3>Would you host one?</h3><p>A meet-and-greet takes a living room and ten invitations. The campaign brings the rest.</p><div class="acts"><button class="btn ghost small" data-act="host">Tell the campaign I’m interested</button></div></div>`;
+function pActions() {
+  const mine = (S.atab || 'mine') === 'mine', now = Date.now(), day = 864e5, pub = S.actions.filter(a => a.published), byTime = (a, b) => (aTime(a) || 9e15) - (aTime(b) || 9e15);
+  const ahead = a => aTime(a) === null || aTime(a) >= now - 6 * 36e5, live = s => s && s.status !== 'cancelled';
+  const tabs = `<div class="chips" id="atabs"><button class="chip${mine ? ' on' : ''}" data-atab="mine">My assignments</button><button class="chip${mine ? '' : ' on'}" data-atab="all">All actions</button></div>`;
+  const sub = t => `<h3 class="asub">${t}</h3>`;
+  if (mine) {
+    const asg = pub.filter(a => a.is_assignment && ahead(a)).sort(byTime);
+    const signed = pub.filter(a => !a.is_assignment && live(mySu(a.id)) && (ahead(a) || aTime(a) >= now - 14 * day)).sort(byTime);
+    const asked = pub.filter(a => !a.is_assignment && !live(mySu(a.id)) && ahead(a) && (aTime(a) === null || aTime(a) <= now + 7 * day)).sort(byTime);
+    return `<h2>Actions</h2><p class="sub">What the campaign is asking of you this week.</p>${tabs}
+    <div id="asgbox">${asg.map(a => actionCard(a, true)).join('') || '<div class="card lock"><p><b>This week’s assignment</b> is not posted yet. The campaign adds one here each week: a post to share, or a few people to text.</p></div>'}</div>
+    ${sub('You signed up')}<div id="asigned">${signed.map(a => actionCard(a)).join('') || '<div class="card lock"><p>Nothing yet. When you tap <b>Sign up</b>, it shows here.</p></div>'}</div>
+    ${sub('The campaign is asking this week')}<div id="aasked">${asked.map(a => actionCard(a)).join('') || '<div class="card lock"><p>Nothing else in the next 7 days. See <b>All actions</b> for everything the campaign has going.</p></div>'}</div>
+    <div class="acts"><button class="btn ghost small" data-atab="all">See all actions</button></div>
+    ${hostCard()}`;
+  }
+  const f = S.afilter, w = S.awhen || 'any';
+  const A = pub.filter(a => ahead(a) && (f === 'all' || (f === 'in') === a.inperson) && (w === 'any' || aTime(a) === null || (w === 'week' ? aTime(a) <= now + 7 * day : aTime(a) > now + 7 * day && aTime(a) <= now + 14 * day))).sort(byTime);
+  return `<h2>Actions</h2><p class="sub">Everything the campaign has going, and where you can pitch in.</p>${tabs}
+  <div class="card" id="afind"><h3>Find an action</h3><div class="chips" style="margin-bottom:8px">${[['week', 'This week'], ['next', 'Next week'], ['any', 'Any time']].map(([k, l]) => `<button class="chip${w === k ? ' on' : ''}" data-awhen="${k}">${l}</button>`).join('')}</div>
+    <div class="chips">${[['all', 'All'], ['on', 'Online or by phone'], ['in', 'In person']].map(([k, l]) => `<button class="chip${f === k ? ' on' : ''}" data-afilter="${k}">${l}</button>`).join('')}</div></div>
+  <div id="aall">${A.map(a => actionCard(a)).join('') || '<div class="card lock"><p>Nothing matches. Try “Any time”, or check back: the campaign adds events and shifts here.</p></div>'}</div>`;
 }
 
 /* ---------- Me ---------- */
@@ -496,7 +520,7 @@ function pHub() {
   const tname = id => (S.teams.find(t => t.id === id) || {}).name || '';
   if (sec === 'over') {
     const o = H.over, t = (n, l) => `<div class="tile"><b>${n}</b><span>${l}</span></div>`;
-    return tabs + `<div class="tiles" id="hubtiles" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">${t(o.supporters.approved, 'Supporters approved')}${t(o.supporters.pending, 'Waiting for approval')}${t(o.supporters.active, 'Active in the last 7 days')}${t(o.supporters.quiet, 'Quiet 14 days or more')}
+    return tabs + hubAttention(H) + `<div class="tiles" id="hubtiles" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">${t(o.supporters.approved, 'Supporters approved')}${t(o.supporters.pending, 'Waiting for approval')}${t(o.supporters.active, 'Active in the last 7 days')}${t(o.supporters.quiet, 'Quiet 14 days or more')}
     ${t(o.contacts.all, 'People in supporters\' bases')}${t(o.contacts.registered, 'Registered in Ward 4')}${t(o.contacts.reached, 'Talked with')}${t(o.contacts.first, 'Will rank Karim first')}${t(o.contacts.second, 'Will rank Karim second')}${t(o.contacts.resting, 'Resting')}
     ${t(o.voters_reached, 'Voters reached')}${t(o.messages_7d, 'Messages in 7 days')}${t(o.posts, 'Posts shared')}${t(o.signups.going, 'Signed up for actions')}${t(o.signups.attended, 'Took part')}</div>`;
   }
@@ -553,6 +577,16 @@ function pHub() {
 
 const CALHOST = h => /google/.test(h || '') ? 'Google Calendar' : /outlook/.test(h || '') ? 'Outlook' : /icloud/.test(h || '') ? 'iCloud Calendar' : 'the calendar';
 const localInput = t => { if (!t) return ''; const d = new Date(t), z = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}T${z(d.getHours())}:${z(d.getMinutes())}`; };
+/* what staff should follow up on: fresh sign-ups and offers to host. The promise to supporters is a reply within 2 days. */
+function hubAttention(H) {
+  const who = id => { const p = H.people.find(x => x.id === id) || {}; return ((p.first_name || '') + ' ' + (p.last_name || '')).trim() || 'A supporter'; }, act = id => (S.actions.find(a => a.id === id) || {}).title || 'an action';
+  const fresh = S.allSignups.filter(x => x.status === 'going' && Date.now() - new Date(x.at).getTime() < 7 * 864e5).sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  const hosts = H.people.filter(p => p.host_offer_at && !p.host_seen_at);
+  if (!fresh.length && !hosts.length) return '';
+  return `<div class="card" id="attn"><h3>Needs a follow-up</h3>
+    ${hosts.map(p => `<div class="linkrow"><span><b>${esc(who(p.id))}</b> offered to host a meet-and-greet<small>${esc(day(p.host_offer_at))} · ${esc(p.email)} · reply within 2 days</small></span><button class="btn small" data-hostseen="${p.id}">Contacted</button></div>`).join('')}
+    ${fresh.length ? `<p style="margin-top:${hosts.length ? 8 : 0}px"><b>${fresh.length}</b> ${fresh.length === 1 ? 'sign-up' : 'sign-ups'} in the last 7 days.</p>${fresh.slice(0, 6).map(x => `<div class="linkrow"><span>${esc(who(x.supporter_id))}<small>${esc(act(x.action_id))} · signed up ${esc(day(x.at))}</small></span></div>`).join('')}<div class="acts"><button class="btn small ghost" data-hsec="actions">Open Actions to confirm who came</button></div>` : ''}</div>`;
+}
 /* the campaign calendar: connected once by an admin with the calendar's private iCal link, then read every 15 minutes */
 function calCard(cal) {
   const admin = S.me.role === 'admin', L = cal.last || {}, bad = cal.last_ok === false, n = (x, w) => x + ' ' + w + (x === 1 ? '' : 's');
@@ -698,6 +732,7 @@ const ACT = {
       ['ntitle', 'nstart', 'nplace', 'narea', 'nwhat', 'ninp', 'nasg'].forEach(k => delete S.form[k]);
     }, 'Published');
   },
+  host() { run(() => API.rpc('offer_host'), 'The campaign has been told'); },
   calon() { const u = String(F('calurl')).trim(); if (!u) return toast('Paste the link first'); run(async () => { await API.rpc('staff_set_calendar', { p_url: u }); delete S.form.calurl; }, 'Calendar connected'); },
   calsync() { run(() => API.rpc('staff_sync_calendar'), 'Checked the calendar'); },
   caloff() { run(() => API.rpc('staff_set_calendar', { p_url: '' }), 'Calendar disconnected'); },
@@ -740,7 +775,7 @@ const ACT = {
 };
 
 document.addEventListener('click', e => {
-  const el = e.target.closest('[data-act],[data-pick],[data-street],[data-home],[data-tab],[data-person],[data-fold],[data-setf],[data-asked],[data-sent],[data-reply],[data-rank],[data-int],[data-sv],[data-issue],[data-want],[data-psec],[data-msec],[data-mode],[data-afilter],[data-rsvp],[data-hsec],[data-status],[data-confirm],[data-publish],[data-kit]');
+  const el = e.target.closest('[data-act],[data-atab],[data-awhen],[data-hostseen],[data-pick],[data-street],[data-home],[data-tab],[data-person],[data-fold],[data-setf],[data-asked],[data-sent],[data-reply],[data-rank],[data-int],[data-sv],[data-issue],[data-want],[data-psec],[data-msec],[data-mode],[data-afilter],[data-rsvp],[data-hsec],[data-status],[data-confirm],[data-publish],[data-kit]');
   if (!el) return; const d = el.dataset, V = S.view, c = V && V.v === 'person' ? byId(V.id) : null;
   const toggle = (arr, v) => arr.includes(v) ? arr.filter(x => x !== v) : [...arr, v];
   if (d.asked) { if (el.tagName !== 'A') e.preventDefault(); if (d.act) ACT[d.act](); setTimeout(() => { if (S.view && S.view.v === 'person') { S.view.asked = d.asked; S.keepScroll = true; render(); } }, el.tagName === 'A' ? 400 : 0); return; }
@@ -772,6 +807,9 @@ document.addEventListener('click', e => {
   }
   if (d.mode) { V.mode = d.mode; V.text = undefined; S.keepScroll = true; return render(); }
   if (d.afilter) { S.afilter = d.afilter; return render(); }
+  if (d.atab) { S.atab = d.atab; return render(); }
+  if (d.awhen) { S.awhen = d.awhen; return render(); }
+  if (d.hostseen) return run(() => API.rpc('staff_host_seen', { p_supporter: d.hostseen }), 'Marked as contacted');
   if (d.rsvp) return run(() => API.rpc('rsvp', { p_action: d.rsvp, p_going: d.going === '1' }), d.going === '1' ? 'You are signed up' : 'Cancelled');
   if (d.hsec) { V.sec = d.hsec; return render(); }
   if (d.status) return run(() => API.rpc('staff_set_status', { p_supporter: d.sid, p_status: d.status }), 'Saved');

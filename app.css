@@ -57,3 +57,7 @@ a.btn{text-decoration:none;display:inline-block}
 .tpick .radio{flex:none;width:18px;height:18px;margin-top:2px;border-radius:50%;border:2px solid #b9c2d6;background:#fff}
 .tpick .row.on{background:var(--tint)}
 .tpick .row.on .radio{border-color:var(--brand);background:radial-gradient(var(--brand) 0 45%,#fff 50%)}
+
+/* Actions: section headings between groups of cards */
+.asub{margin:6px 2px 0;font-size:14.5px}
+#asgbox,#asigned,#aasked,#aall{display:flex;flex-direction:column;gap:10px}
