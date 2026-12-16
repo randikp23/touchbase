@@ -61,6 +61,8 @@ const myName = () => S.me ? (S.me.preferred_name || S.me.first_name) : '';
 const fill = (t, c) => t.replace(/\{first\}/g, c ? nm(c) : 'there').replace(/\{me\}/g, myName());
 const byId = id => S.base.find(c => c.id === id);
 const mine = rows => rows.filter(r => r.supporter_id === S.me.id);
+const vname = m => m.first + (m.mi ? ' ' + m.mi + '.' : '') + ' ' + m.last + (m.suffix ? ' ' + m.suffix : '');
+const others = w => !w.length ? 'No other registered voters at that home' : 'Lives with ' + (w.length > 1 ? w.slice(0, -1).join(', ') + ' and ' + w[w.length - 1] : w[0]);
 const fmtPhone = p => p ? `(${p.slice(0, 3)}) ${p.slice(3, 6)}-${p.slice(6)}` : '';
 const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const smsOne = (phone, body) => 'sms:+1' + phone + (isIOS ? '&' : '?') + 'body=' + encodeURIComponent(body);
@@ -237,7 +239,7 @@ function pPerson() {
   const V = S.view, kind = nextKind(c), msg = V.msg ?? fill(script(kind), c), sec = V.open || 'went', survey = cfg('survey') || [];
   const head = `<div class="card"><h2 style="margin:0 0 6px">${esc(full(c))}</h2><div>${facts(c)}</div>
     <div style="margin-top:6px">${rowState(c)}${c.connected ? ' <span class="pill star">Connected</span>' : ''}</div>
-    ${c.match_state === 'several' ? `<label class="f">More than one Ward 4 voter has this name. Which neighborhood is ${esc(nm(c))} in?<select data-pickhood="${c.id}"><option value="">Pick one</option>${S.teams.map(t => opt(t.name, t.name, c.neighborhood)).join('')}</select></label>` : ''}</div>`;
+    ${c.match_state === 'several' ? `<p style="margin:8px 0 0">More than one Ward 4 voter has this name.</p><div class="acts"><button class="btn small" data-act="fixmatch">Find the right ${esc(nm(c))}</button></div>` : ''}</div>`;
   let send;
   if (c.oth) send = `<div class="card" id="othc"><h3>Existing connection</h3><p>${esc(nm(c))} is already in touch with another TouchBase supporter, who reached out first. So no one is contacted twice, ${esc(nm(c))} stays with them for now. ${esc(nm(c))} becomes active on your list if that supporter pauses, stops, or gets no reply.</p></div>`;
   else if (c.interest === 'no') send = `<div class="card"><h3>Not interested</h3><p>You marked ${esc(nm(c))} as not interested, so TouchBase will not suggest messages. You can change this below under “After you talk”.</p></div>`;
@@ -272,7 +274,9 @@ function pPerson() {
 
 /* ---------- add someone ---------- */
 function pAdd() {
-  const online = F('asrc') === 'online';
+  const online = F('asrc') === 'online', fix = S.view.fix && byId(S.view.fix);
+  if (fix) return `<h2>Which ${esc(full(fix))}?</h2><div class="card" id="fixcard"><p>More than one Ward 4 voter has this name. Pick the right one so the campaign's records line up.</p>${lookBox()}
+    <div class="acts"><button class="btn" data-act="fixsave" ${F('aref') ? '' : 'disabled'}>This is the one</button><button class="btn quiet" data-act="back">Cancel</button></div></div>`;
   return `<h2>Add someone</h2><div class="chips"><button class="chip${online ? '' : ' on'}" data-setf="asrc" data-val="">Someone I know</button><button class="chip${online ? ' on' : ''}" data-setf="asrc" data-val="online">Someone who responded online</button></div>
   <div class="card">
   <div class="two2"><label class="f">First name<input type="text" data-f="afirst" value="${esc(F('afirst'))}"></label><label class="f">Last name<input type="text" data-f="alast" value="${esc(F('alast'))}"></label></div>
@@ -286,19 +290,36 @@ function pAdd() {
     <label class="f">Group (optional)<select data-f="agrp"><option value="">None</option>${list('group').map(i => opt(i.value, i.value, F('agrp'))).join('')}</select></label>`}
   <label class="cb"><input type="checkbox" data-f="anonews" ${F('anonews') ? 'checked' : ''}> They do not want the campaign newsletter (an email given counts as a yes otherwise)</label>
   <div class="acts"><button class="btn" data-act="addone">Add to my base</button><button class="btn quiet" data-act="back">Cancel</button></div>
-  <p class="note" style="margin-top:8px">The lookup confirms whether someone with that name is registered in Ward 4 and names their neighborhood. It never shows an address.</p></div>
+  <p class="note" style="margin-top:8px">The lookup confirms whether someone with that name is registered in Ward 4 and names their neighborhood. If two voters share a name, it asks which street, never a house number.</p></div>
   <button class="msec" data-act="bulk"><span><b>Add many at once</b><small>Upload a contacts file from your phone</small></span></button>`;
 }
 
 function lookBox() {
-  const L = S.look || {}, hood = F('ahood');
-  let out = `<div class="acts" style="margin-top:10px"><button class="btn ghost" data-act="lookup">${ic('check')} Look up in the Ward 4 voter list</button></div>`;
+  const L = S.look || {}, m = L.sel, fix = S.view && S.view.fix;
+  let out = fix ? '' : `<div class="acts" style="margin-top:10px"><button class="btn ghost" data-act="lookup">${ic('check')} Look up in the Ward 4 voter list</button></div>`;
   if (L.busy) out += `<p class="note" id="lookres">Checking…</p>`;
   else if (L.err) out += `<p class="err" id="lookres">${esc(L.err)}</p>`;
-  else if (hood) out += `<p id="picked" style="margin-top:8px"><span class="pill good">Registered in Ward 4</span> <span class="pill">${esc(hood)}</span></p>`;
-  else if (L.res && !L.res.matches.length) out += `<p class="note" id="lookres">No registered Ward 4 voter matches that name. Check the spelling, or try their full legal first name. You can still add them.</p>`;
-  else if (L.res) out += `<p class="note" id="lookres" style="margin:8px 0 4px">Tap the right person.${L.res.more ? ' Only the first 10 are shown; type more of the first name to narrow it.' : ''}</p><div class="list" id="looklist">${L.res.matches.map((m, i) => `<button class="row" data-pick="${i}"><div><div class="nm">${esc(m.first + ' ' + m.last)}</div><div class="ad">Registered in Ward 4 · ${esc(m.neighborhood || '')}${m.n > 1 ? ` · ${m.n} voters with this name there` : ''}</div></div><div class="rt"><span class="pill blue">Choose</span></div></button>`).join('')}</div>`;
+  else if (L.done) out += `<p id="picked" style="margin-top:8px"><b>${esc(vname(m))}</b><br><span class="pill good">Registered in Ward 4</span> <span class="pill">${esc(m.neighborhood || '')}</span>${F('aref') ? '' : '<br><span class="note">You were not sure which one. They are added as registered, and campaign staff will confirm the record.</span>'}</p>`;
+  else if (L.step === 'streets') out += `<p id="lookres" style="margin:8px 0 4px">More than one ${esc(vname(m))} is registered in ${esc(m.neighborhood || 'Ward 4')}. <b>Which street does ${esc(m.first)} live on?</b></p>
+    <div class="list" id="streetlist">${L.streets.map((x, i) => `<button class="row" data-street="${i}"><div><div class="nm">${esc(x.street)}</div></div><div class="rt"><span class="pill blue">Choose</span></div></button>`).join('')}</div>
+    <div class="acts"><button class="btn quiet" data-act="nostreet">I am not sure of the street</button></div>`;
+  else if (L.step === 'homes') out += `<p id="lookres" style="margin:8px 0 4px"><b>Who else is registered at ${esc(m.first)}’s home?</b> First names and last initials only.</p>
+    <div class="list" id="homelist">${L.people.map((x, i) => `<button class="row" data-home="${i}"><div><div class="nm">${esc(others(x.with))}</div><div class="ad">${esc(x.street)}</div></div><div class="rt"><span class="pill blue">Choose</span></div></button>`).join('')}</div>
+    <div class="acts"><button class="btn quiet" data-act="cantell">I still cannot tell</button></div>`;
+  else if (L.res && !L.res.matches.length) out += `<p class="note" id="lookres">No registered Ward 4 voter matches that name. Check the spelling, or try their full legal first name.${fix ? '' : ' You can still add them.'}</p>`;
+  else if (L.res) out += `<p class="note" id="lookres" style="margin:8px 0 4px">Tap the right person.${L.res.more ? ' Only the first 10 are shown; type more of the first name to narrow it.' : ''}</p><div class="list" id="looklist">${L.res.matches.map((x, i) => `<button class="row" data-pick="${i}"><div><div class="nm">${esc(vname(x))}</div><div class="ad">Registered in Ward 4 · ${esc(x.neighborhood || '')}${x.n > 1 ? ` · ${x.n} voters with this name there` : ''}</div></div><div class="rt"><span class="pill blue">Choose</span></div></button>`).join('')}</div>`;
   return out;
+}
+/* the steps after a name is chosen: street, then household, each only if still tied */
+function lookStep(fn, args, then) {
+  const L = S.look; S.look = Object.assign({}, L, { busy: true }); S.keepScroll = true; render();
+  API.rpc(fn, args).then(r => { S.look = Object.assign({}, L, { busy: false }); then(r); }, e => { S.look = { err: e.message }; })
+    .then(() => { if (S.view && S.view.v === 'add') { S.keepScroll = true; render(); } });
+}
+const lookArgs = m => ({ p_first: m.first, p_last: m.last, p_mi: m.mi || '', p_suffix: m.suffix || '', p_neighborhood: m.neighborhood });
+function lookDone(m, ref) { S.form.afirst = m.first; S.form.alast = m.last; S.form.ahood = m.neighborhood; if (ref) S.form.aref = ref; else delete S.form.aref; S.look = { done: true, sel: m }; }
+function lookHomes(m, street) {
+  lookStep('find_voter_households', Object.assign(lookArgs(m), { p_street: street }), r => { if (!r.people.length) lookDone(m, null); else Object.assign(S.look, { step: 'homes', people: r.people }); });
 }
 
 /* ---------- bulk contact upload ---------- */
@@ -433,11 +454,14 @@ function pHub() {
   if (sec === 'voters') {
     const vs = H.voters || {}, L = S.vload;
     return tabs + `<div class="card" id="vcard"><h3>Ward 4 voter list</h3><p><b id="vcount">${(vs.voters || 0).toLocaleString('en-US')}</b> voters loaded${vs.voters ? ` · ${vs.neighborhoods} neighborhoods · ${(vs.usually || 0).toLocaleString('en-US')} usually vote` : ''}.</p>
-    <p>This is what TouchBase checks names against. It holds a name, neighborhood, precinct and whether the person usually votes. No addresses.</p>
+    <p>This is what TouchBase checks names against. Supporters can see that a name is registered and the neighborhood, and a street name only when two voters share a name. The full address is for staff, in the search here.</p>
     ${S.me.role !== 'admin' ? '<p class="note">Only an admin can load the voter list.</p>' : L && L.busy ? `<p id="vprog"><b>Loading… ${L.done.toLocaleString('en-US')} of ${L.total.toLocaleString('en-US')}</b></p><p class="note">Keep this page open until it finishes.</p>`
         : `<div class="acts"><label class="btn">Choose the voter file<input type="file" id="voterfile" accept=".csv,text/csv" hidden></label></div>
     ${L && L.err ? `<p class="err">${esc(L.err)}</p>` : ''}${L && L.msg ? `<p id="vdone"><b>${esc(L.msg)}</b></p>` : ''}
-    <p class="note" style="margin-top:8px">Get the file from the Supporter CRM: TouchBase Hub, Rules and settings, “Voter list for the TouchBase app”, Save the voter file. Loading it again updates people who changed and adds new ones. Delete the file from your computer afterwards.</p>`}</div>`;
+    <p class="note" style="margin-top:8px">Get the file from the Supporter CRM: TouchBase Hub, Rules and settings, “Voter list for the TouchBase app”, Save the voter file. Loading it again updates people who changed and adds new ones. Delete the file from your computer afterwards.</p>`}</div>
+    <div class="card" id="vsearch"><h3>Find a voter</h3><p>Staff only. Shows the full address. Every search is logged with your name.</p>
+    <div class="two2"><input type="search" data-f="vq" value="${esc(F('vq'))}" placeholder="First and last name"><div><button class="btn" data-act="vsearch">Search</button></div></div>
+    ${S.vres ? `<div class="scroll" style="margin-top:10px"><table class="t" id="vtable"><tr><th>Name</th><th>Address</th><th>Neighborhood</th><th>Precinct</th><th>Usually votes</th></tr>${S.vres.map(x => `<tr><td>${esc(vname({ first: x.first_name, mi: x.middle_initial, last: x.last_name, suffix: x.suffix }))}</td><td>${esc(x.address || '')}${x.unit ? ' · ' + esc(x.unit) : ''}</td><td>${esc(x.neighborhood || '')}</td><td>${esc(x.precinct || '')}</td><td>${x.usually_votes ? 'Yes' : 'No'}</td></tr>`).join('') || '<tr><td colspan="5">No voter matches.</td></tr>'}</table></div>` : ''}</div>`;
   }
   const kinds = Object.entries(ATYPES);
   return tabs + `<div class="card"><h3>Add an action</h3><label class="f">Title<input type="text" data-f="ntitle" value="${esc(F('ntitle'))}"></label>
@@ -458,9 +482,9 @@ function pHub() {
 /* load the voter file the Supporter CRM saves: key, first, last, neighborhood, precinct, usually_votes */
 async function loadVoters(text) {
   const rows = parseDelimited(text), L = S.vload = { busy: false, done: 0, total: 0, err: '', msg: '' };
-  const h = (rows[0] || []).map(x => x.trim().toLowerCase()), want = ['key', 'first', 'last', 'neighborhood', 'precinct', 'usually_votes'], ix = want.map(w => h.indexOf(w));
-  if (ix.some(i => i < 0) || h.some(x => /addr|street|phone|email|party|birth|dob/.test(x))) { L.err = 'That is not the voter file from the Supporter CRM. It must have exactly these columns: ' + want.join(', ') + '.'; return render(); }
-  const all = rows.slice(1).map(r => ({ k: r[ix[0]], f: r[ix[1]], l: r[ix[2]], n: r[ix[3]], p: r[ix[4]], u: /^(1|true|y|yes)$/i.test(String(r[ix[5]]).trim()) })).filter(r => r.k && r.f && r.l);
+  const h = (rows[0] || []).map(x => x.trim().toLowerCase()), want = ['key', 'first', 'middle', 'suffix', 'last', 'neighborhood', 'precinct', 'usually_votes', 'address', 'unit', 'household'], ix = want.map(w => h.indexOf(w));
+  if (ix.some(i => i < 0) || h.some(x => x && !want.includes(x))) { L.err = 'That is not the current voter file from the Supporter CRM. Save a fresh one there and choose it here.'; return render(); }
+  const all = rows.slice(1).map(r => ({ k: r[ix[0]], f: r[ix[1]], m: r[ix[2]], s: r[ix[3]], l: r[ix[4]], n: r[ix[5]], p: r[ix[6]], u: /^(1|true|y|yes)$/i.test(String(r[ix[7]]).trim()), a: r[ix[8]], un: r[ix[9]], h: r[ix[10]] })).filter(r => r.k && r.f && r.l);
   if (!all.length) { L.err = 'The file has no voters in it.'; return render(); }
   L.busy = true; L.total = all.length; render();
   try {
@@ -492,12 +516,16 @@ const ACT = {
     if (!F('jfirst') || !F('jlast')) return toast('Enter your first and last name');
     run(() => API.rpc('request_access', { p_first: F('jfirst'), p_last: F('jlast'), p_phone: F('jphone'), p_team: F('jteam'), p_code: store.get(JOIN_KEY) }));
   },
-  add() { S.look = null; delete S.form.ahood; S.form.asrc = ''; S.view = { v: 'add' }; render(); },
-  addq() { const t = S.q.trim().split(/\s+/); S.form.afirst = t.shift() || ''; S.form.alast = t.join(' '); S.form.asrc = ''; delete S.form.ahood; S.look = null; S.q = ''; S.view = { v: 'add' }; render(); if (S.form.afirst.length > 1 && S.form.alast.length > 1) ACT.lookup(); },
+  add() { S.look = null; delete S.form.ahood; delete S.form.aref; S.form.asrc = ''; S.view = { v: 'add' }; render(); },
+  addq() { const t = S.q.trim().split(/\s+/); S.form.afirst = t.shift() || ''; S.form.alast = t.join(' '); S.form.asrc = ''; delete S.form.ahood; delete S.form.aref; S.look = null; S.q = ''; S.view = { v: 'add' }; render(); if (S.form.afirst.length > 1 && S.form.alast.length > 1) ACT.lookup(); },
+  fixmatch() { const c = byId(S.view.id); S.form.afirst = c.first_name; S.form.alast = c.last_name; delete S.form.ahood; delete S.form.aref; S.view = { v: 'add', fix: c.id }; ACT.lookup(); },
+  fixsave() { const id = S.view.fix; run(async () => { await API.rpc('pick_voter', { p_contact: id, p_ref: F('aref') }); ['afirst', 'alast', 'ahood', 'aref'].forEach(k => delete S.form[k]); S.look = null; S.view = { v: 'person', id }; }, 'Saved'); },
+  nostreet() { lookHomes(S.look.sel, null); },
+  cantell() { lookDone(S.look.sel, null); S.keepScroll = true; render(); },
   lookup() {
     const first = String(F('afirst')).trim(), last = String(F('alast')).trim();
     if (first.replace(/[^A-Za-z]/g, '').length < 2 || last.replace(/[^A-Za-z]/g, '').length < 2) return toast('Type the full last name and at least two letters of the first name');
-    delete S.form.ahood; S.look = { busy: true }; S.keepScroll = true; render();
+    delete S.form.ahood; delete S.form.aref; S.look = { busy: true }; S.keepScroll = true; render();
     API.rpc('find_voters', { p_first: first, p_last: last }).then(res => { S.look = { res }; }, e => { S.look = { err: e.message }; }).then(() => { if (S.view && S.view.v === 'add') { S.keepScroll = true; render(); } });
   },
   bulk() { S.view = { v: 'bulk' }; render(); },
@@ -511,8 +539,9 @@ const ACT = {
     run(async () => {
       const r = await API.rpc('add_contacts', { p: [row] });
       if (!r.added) throw new Error('That person is already in your base');
-      if (!online && F('ahood')) await API.rpc('pick_neighborhood', { p_contact: r.ids[0], p_neighborhood: F('ahood') });
-      ['afirst', 'alast', 'aphone', 'aemail', 'ahow', 'agrp', 'aperm', 'anonews', 'ahood'].forEach(k => delete S.form[k]); S.look = null;
+      if (!online && F('aref')) await API.rpc('pick_voter', { p_contact: r.ids[0], p_ref: F('aref') });
+      else if (!online && F('ahood')) await API.rpc('pick_neighborhood', { p_contact: r.ids[0], p_neighborhood: F('ahood') });
+      ['afirst', 'alast', 'aphone', 'aemail', 'ahow', 'agrp', 'aperm', 'anonews', 'ahood', 'aref'].forEach(k => delete S.form[k]); S.look = null;
       S.view = { v: 'person', id: r.ids[0] }; S.tab = 'base';
     }, 'Added');
   },
@@ -523,7 +552,8 @@ const ACT = {
   copyjoin() { copy(location.origin + '/?join=' + S.me.link_code, 'Link copied'); },
   post() { run(async () => { const r = await API.rpc('submit_post', { p_platform: F('splat'), p_url: String(F('surl')).trim() }); if (r.result === 'already') throw new Error('You already saved that post'); delete S.form.surl; }, 'Post saved'); },
   saveme() { run(() => API.rpc('update_profile', { p: { preferred_name: S.form.mpref ?? S.me.preferred_name, phone: S.form.mphone ?? S.me.phone, team: S.form.mteam ?? (S.teams.find(x => x.id === S.me.team_id) || {}).name ?? '' } }).then(() => { delete S.form.mpref; delete S.form.mphone; delete S.form.mteam; }), 'Saved'); },
-  hub() { S.view = { v: 'hub', sec: 'over' }; S.hub = null; render(); loadHub().then(render, e => { toast(e.message); S.view = null; render(); }); },
+  vsearch() { API.rpc('staff_voter_search', { p_q: F('vq') }).then(r => { S.vres = r; S.keepScroll = true; render(); }, e => toast(e.message)); },
+  hub() { S.vres = null; S.view = { v: 'hub', sec: 'over' }; S.hub = null; render(); loadHub().then(render, e => { toast(e.message); S.view = null; render(); }); },
   hadd() { run(async () => { await API.rpc('staff_add_supporter', { p_email: F('hemail'), p_first: F('hfirst'), p_last: F('hlast'), p_team: F('hteam') || null }); ['hemail', 'hfirst', 'hlast', 'hteam'].forEach(k => delete S.form[k]); }, 'Added. They can sign in with that email.'); },
   nsave() {
     if (!F('ntitle')) return toast('Give it a title');
@@ -550,12 +580,18 @@ const ACT = {
 };
 
 document.addEventListener('click', e => {
-  const el = e.target.closest('[data-act],[data-pick],[data-tab],[data-person],[data-fold],[data-setf],[data-asked],[data-sent],[data-reply],[data-rank],[data-int],[data-sv],[data-issue],[data-want],[data-psec],[data-msec],[data-mode],[data-afilter],[data-rsvp],[data-hsec],[data-status],[data-confirm],[data-publish]');
+  const el = e.target.closest('[data-act],[data-pick],[data-street],[data-home],[data-tab],[data-person],[data-fold],[data-setf],[data-asked],[data-sent],[data-reply],[data-rank],[data-int],[data-sv],[data-issue],[data-want],[data-psec],[data-msec],[data-mode],[data-afilter],[data-rsvp],[data-hsec],[data-status],[data-confirm],[data-publish]');
   if (!el) return; const d = el.dataset, V = S.view, c = V && V.v === 'person' ? byId(V.id) : null;
   const toggle = (arr, v) => arr.includes(v) ? arr.filter(x => x !== v) : [...arr, v];
   if (d.asked) { if (el.tagName !== 'A') e.preventDefault(); if (d.act) ACT[d.act](); setTimeout(() => { if (S.view && S.view.v === 'person') { S.view.asked = d.asked; S.keepScroll = true; render(); } }, el.tagName === 'A' ? 400 : 0); return; }
   if (d.act) { if (el.tagName !== 'A') e.preventDefault(); return ACT[d.act] && ACT[d.act](el); }
-  if (d.pick) { const m = S.look && S.look.res && S.look.res.matches[+d.pick]; if (!m) return; S.form.afirst = m.first; S.form.alast = m.last; S.form.ahood = m.neighborhood; S.keepScroll = true; return render(); }
+  if (d.pick) {
+    const m = S.look && S.look.res && S.look.res.matches[+d.pick]; if (!m) return; S.look.sel = m;
+    if (m.ref) { lookDone(m, m.ref); S.keepScroll = true; return render(); }
+    return lookStep('find_voter_streets', lookArgs(m), r => { if (r.streets.length > 1) Object.assign(S.look, { step: 'streets', streets: r.streets }); else lookHomes(m, null); });
+  }
+  if (d.street) { const x = S.look.streets[+d.street], m = S.look.sel; if (x.ref) { lookDone(m, x.ref); S.keepScroll = true; return render(); } return lookHomes(m, x.street); }
+  if (d.home) { lookDone(S.look.sel, S.look.people[+d.home].ref); S.keepScroll = true; return render(); }
   if (d.tab) { S.tab = d.tab; S.view = null; if (d.tab === 'me') S.meOpen = ''; return render(); }
   if (d.person) { S.view = { v: 'person', id: d.person }; return render(); }
   if (d.fold) { S.fold[d.fold] = !S.fold[d.fold]; S.keepScroll = true; return render(); }
@@ -585,7 +621,7 @@ document.addEventListener('click', e => {
 document.addEventListener('input', e => {
   const el = e.target, d = el.dataset, V = S.view;
   if (d.f) S.form[d.f] = el.type === 'checkbox' ? el.checked : el.value;
-  if (d.f === 'afirst' || d.f === 'alast') { delete S.form.ahood; const x = $('#picked') || $('#looklist'); if (x) x.remove(); const y = $('#lookres'); if (y) y.remove(); S.look = null; }
+  if (d.f === 'afirst' || d.f === 'alast') { delete S.form.ahood; delete S.form.aref; ['#picked', '#looklist', '#streetlist', '#homelist', '#lookres'].forEach(q => { const x = $(q); if (x) x.remove(); }); S.look = null; }
   if (el.id === 'pq') { S.q = el.value; $('#blist').innerHTML = baseList(); }
   if ('msg' in d) { V.msg = el.value; const a = $('#smsbtn'), c = byId(V.id); if (a && c) a.href = smsOne(c.phone, el.value); }
   if ('stext' in d) V.text = el.value;
