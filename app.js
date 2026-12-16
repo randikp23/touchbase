@@ -629,6 +629,7 @@ function hubAttention(H) {
 /* the campaign calendar: connected once by an admin with the calendar's private iCal link, then read every 15 minutes */
 function calCard(C) {
   const admin = S.me.role === 'admin', cals = C.calendars || [], n = (x, w) => x + ' ' + w + (x === 1 ? '' : 's');
+  const M = C.mail || {}, mailOn = !!(M.key && M.from);
   const one = c => { const L = c.last || {}, bad = c.last_ok === false;
     const left = c.last_ok ? [L.all_day_left_out ? n(L.all_day_left_out, 'all-day event') + ' left out' : '', L.repeats_first_date_only ? n(L.repeats_first_date_only, 'monthly or yearly repeat') + ' brought in for the first date only' : ''].filter(Boolean).join(' · ') : '';
     return `<div class="linkrow" data-cal="${c.id}"><span><b>${esc(c.label)}</b> · ${esc(CALHOST(c.host))} <span class="pill ${bad ? 'warn' : 'good'}">${bad ? 'Could not be read' : 'Connected'}</span>
@@ -647,8 +648,13 @@ function calCard(C) {
   <div class="card" id="notifycard"><h3>Who is told about sign-ups</h3>
     <p>When a supporter signs up for an action, TouchBase writes a message to the address set on that action. If there is none, it goes to the action's calendar address, and otherwise to the campaign's address here. Offers to host go to the campaign's address.</p>
     <label class="f">The campaign's address<input type="email" data-f="nemail" value="${esc(S.form.nemail !== undefined ? S.form.nemail : (C.notify || ''))}" placeholder="crm@…"${admin ? '' : ' disabled'}></label>
-    ${admin ? '<div class="acts"><button class="btn small" data-act="nset">Save</button></div>' : ''}
-    <p class="note" id="nwait"><b>${C.waiting || 0}</b> waiting to be sent · <b>${C.sent || 0}</b> sent.${C.waiting && !C.sent ? ' Email sending is not connected yet, so these messages are being kept, not sent. Until it is, watch “Needs a follow-up” on the Overview.' : ''}</p></div>`;
+    <label class="f">Send these emails from<input type="email" data-f="nfrom" value="${esc(S.form.nfrom !== undefined ? S.form.nfrom : (M.from || ''))}" placeholder="touchbase@…"${admin ? '' : ' disabled'}></label>
+    <p class="note">The “from” address has to be on the domain the campaign verified with its email service. Replies go to the campaign's address.</p>
+    ${admin ? `<div class="acts"><button class="btn small" data-act="nset">Save</button>${mailOn && C.notify ? '<button class="btn small ghost" data-act="ntest">Send a test</button>' : ''}</div>` : ''}
+    <p class="note" id="nmail">${mailOn ? `<b>Email sending is on.</b> A message goes out within a minute of a sign-up.${M.last_sent ? ' Last one sent ' + esc(new Date(M.last_sent).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })) + '.' : ''}`
+      : `<b>Email sending is not connected yet.</b> ${!M.key ? 'The email service key has not been stored.' : 'Add the address these emails are sent from, then save.'} Messages are being kept, not sent. Until it is connected, watch “Needs a follow-up” on the Overview.`}</p>
+    ${M.failed ? `<p class="note" id="nfail"><b>${M.failed}</b> could not be sent. ${esc(M.error || '')}</p>` : ''}
+    <p class="note" id="nwait"><b>${C.waiting || 0}</b> waiting to be sent · <b>${C.sent || 0}</b> sent.</p></div>`;
 }
 function actEditCard(a, kinds) {
   const E = k => F('e_' + k), cal = !!a.cal_uid;
@@ -787,7 +793,15 @@ const ACT = {
   host() { run(() => API.rpc('offer_host'), 'The campaign has been told'); },
   calon() { const u = String(F('calurl')).trim(); if (!u) return toast('Paste the link first'); run(async () => { await API.rpc('staff_add_calendar', { p_url: u, p_label: F('calname'), p_email: F('calemail') }); ['calurl', 'calname', 'calemail'].forEach(k => delete S.form[k]); S.calAdd = false; }, 'Calendar connected'); },
   calsync() { run(() => API.rpc('staff_sync_calendar'), 'Checked the calendars'); },
-  nset() { run(async () => { await API.rpc('staff_set_notify', { p: { email: String(S.form.nemail !== undefined ? S.form.nemail : (((S.hub || {}).cal || {}).notify || '')).trim() } }); delete S.form.nemail; }, 'Saved'); },
+  nset() {
+    run(async () => {
+      const C = (S.hub || {}).cal || {}, M = C.mail || {};
+      await API.rpc('staff_set_notify', { p: { email: String(S.form.nemail !== undefined ? S.form.nemail : (C.notify || '')).trim() } });
+      await API.rpc('staff_set_notify', { p: { from: String(S.form.nfrom !== undefined ? S.form.nfrom : (M.from || '')).trim() } });
+      delete S.form.nemail; delete S.form.nfrom;
+    }, 'Saved');
+  },
+  ntest() { run(() => API.rpc('staff_test_notify'), r => { const m = (r || {}).mail || {}; return m.failed ? 'The test could not be sent. The reason is shown below.' : 'Test sent to ' + (r.notify || 'the campaign') + '. Check that inbox.'; }); },
   aedit(el) { const a = S.actions.find(x => x.id === el.dataset.id); if (!a) return; S.actEdit = a.id;
     Object.assign(S.form, { e_title: a.title, e_start: localInput(a.starts_at), e_place: a.place || '', e_kind: a.kind, e_area: a.area || '', e_what: a.what || '', e_link: a.link || '', e_rsvp: String(a.points_rsvp), e_att: String(a.points_attend), e_inp: a.inperson, e_asg: a.is_assignment, e_full: a.is_full, e_notify: (((S.hub || {}).cal || {}).per_action || {})[a.id] || '' });
     S.keepScroll = true; render(); },
