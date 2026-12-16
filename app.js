@@ -214,7 +214,7 @@ function baseList() {
   const q = S.q.trim().toLowerCase(), B = S.base.filter(c => !q || full(c).toLowerCase().includes(q) || (c.preferred_name || '').toLowerCase().includes(q)),
     G = [['next', 'Reach out next', 'not contacted yet'], ['wait', 'Waiting to hear back', 'you reached out'], ['talk', 'Talked with', 'you have talked'], ['rest', 'Resting', 'no messages for now']];
   if (!S.base.length) return `<div class="card"><h3>Start with the people you know</h3><p>Add friends, family and neighbors who live in Ward 4. TouchBase checks each one against Ward 4 voter registration.</p><div class="acts"><button class="btn" data-act="add">${ic('plus')} Add someone</button></div></div>`;
-  if (!B.length) return `<div class="card" id="nomatch"><p>No one <b>in your base</b> matches “${esc(S.q.trim())}”. This box searches the people you have already added, not the voter list.</p><div class="acts"><button class="btn" data-act="addq">${ic('plus')} Add ${esc(S.q.trim())} to my base</button></div></div>`;
+  if (!B.length) return `<div class="card" id="nomatch"><p>No one <b>in your base</b> matches “${esc(S.q.trim())}”. This box searches the people you have already added, not the voter list.</p><div class="acts"><button class="btn" data-act="addq">Look up “${esc(S.q.trim())}” in the Ward 4 voter list</button></div></div>`;
   return G.map(([k, label, sub]) => {
     const L = B.filter(c => grpOf(c) === k); if (!L.length) return '';
     const shut = !!S.fold[k] && !q;
@@ -276,6 +276,7 @@ function pAdd() {
   return `<h2>Add someone</h2><div class="chips"><button class="chip${online ? '' : ' on'}" data-setf="asrc" data-val="">Someone I know</button><button class="chip${online ? ' on' : ''}" data-setf="asrc" data-val="online">Someone who responded online</button></div>
   <div class="card">
   <div class="two2"><label class="f">First name<input type="text" data-f="afirst" value="${esc(F('afirst'))}"></label><label class="f">Last name<input type="text" data-f="alast" value="${esc(F('alast'))}"></label></div>
+  ${online ? '' : lookBox()}
   <label class="f">Mobile number<input type="tel" data-f="aphone" value="${esc(F('aphone'))}"></label>
   <label class="f">Email (optional)<input type="email" data-f="aemail" value="${esc(F('aemail'))}"></label>
   ${online ? `<label class="f">Where did they respond?<select data-f="aplat">${PLAT.map(p => opt(p[0], p[1], F('aplat') || 'ig')).join('')}</select></label>
@@ -285,8 +286,19 @@ function pAdd() {
     <label class="f">Group (optional)<select data-f="agrp"><option value="">None</option>${list('group').map(i => opt(i.value, i.value, F('agrp'))).join('')}</select></label>`}
   <label class="cb"><input type="checkbox" data-f="anonews" ${F('anonews') ? 'checked' : ''}> They do not want the campaign newsletter (an email given counts as a yes otherwise)</label>
   <div class="acts"><button class="btn" data-act="addone">Add to my base</button><button class="btn quiet" data-act="back">Cancel</button></div>
-  <p class="note" style="margin-top:8px">TouchBase checks the name against Ward 4 voter registration. You will see three things only: registered in Ward 4, neighborhood, and whether they usually vote.</p></div>
+  <p class="note" style="margin-top:8px">The lookup confirms whether someone with that name is registered in Ward 4 and names their neighborhood. It never shows an address.</p></div>
   <button class="msec" data-act="bulk"><span><b>Add many at once</b><small>Upload a contacts file from your phone</small></span></button>`;
+}
+
+function lookBox() {
+  const L = S.look || {}, hood = F('ahood');
+  let out = `<div class="acts" style="margin-top:10px"><button class="btn ghost" data-act="lookup">${ic('check')} Look up in the Ward 4 voter list</button></div>`;
+  if (L.busy) out += `<p class="note" id="lookres">Checking…</p>`;
+  else if (L.err) out += `<p class="err" id="lookres">${esc(L.err)}</p>`;
+  else if (hood) out += `<p id="picked" style="margin-top:8px"><span class="pill good">Registered in Ward 4</span> <span class="pill">${esc(hood)}</span></p>`;
+  else if (L.res && !L.res.matches.length) out += `<p class="note" id="lookres">No registered Ward 4 voter matches that name. Check the spelling, or try their full legal first name. You can still add them.</p>`;
+  else if (L.res) out += `<p class="note" id="lookres" style="margin:8px 0 4px">Tap the right person.${L.res.more ? ' Only the first 10 are shown; type more of the first name to narrow it.' : ''}</p><div class="list" id="looklist">${L.res.matches.map((m, i) => `<button class="row" data-pick="${i}"><div><div class="nm">${esc(m.first + ' ' + m.last)}</div><div class="ad">Registered in Ward 4 · ${esc(m.neighborhood || '')}${m.n > 1 ? ` · ${m.n} voters with this name there` : ''}</div></div><div class="rt"><span class="pill blue">Choose</span></div></button>`).join('')}</div>`;
+  return out;
 }
 
 /* ---------- bulk contact upload ---------- */
@@ -480,8 +492,14 @@ const ACT = {
     if (!F('jfirst') || !F('jlast')) return toast('Enter your first and last name');
     run(() => API.rpc('request_access', { p_first: F('jfirst'), p_last: F('jlast'), p_phone: F('jphone'), p_team: F('jteam'), p_code: store.get(JOIN_KEY) }));
   },
-  add() { S.view = { v: 'add' }; render(); },
-  addq() { const t = S.q.trim().split(/\s+/); S.form.afirst = t.shift() || ''; S.form.alast = t.join(' '); S.form.asrc = ''; S.q = ''; S.view = { v: 'add' }; render(); },
+  add() { S.look = null; delete S.form.ahood; S.form.asrc = ''; S.view = { v: 'add' }; render(); },
+  addq() { const t = S.q.trim().split(/\s+/); S.form.afirst = t.shift() || ''; S.form.alast = t.join(' '); S.form.asrc = ''; delete S.form.ahood; S.look = null; S.q = ''; S.view = { v: 'add' }; render(); if (S.form.afirst.length > 1 && S.form.alast.length > 1) ACT.lookup(); },
+  lookup() {
+    const first = String(F('afirst')).trim(), last = String(F('alast')).trim();
+    if (first.replace(/[^A-Za-z]/g, '').length < 2 || last.replace(/[^A-Za-z]/g, '').length < 2) return toast('Type the full last name and at least two letters of the first name');
+    delete S.form.ahood; S.look = { busy: true }; S.keepScroll = true; render();
+    API.rpc('find_voters', { p_first: first, p_last: last }).then(res => { S.look = { res }; }, e => { S.look = { err: e.message }; }).then(() => { if (S.view && S.view.v === 'add') { S.keepScroll = true; render(); } });
+  },
   bulk() { S.view = { v: 'bulk' }; render(); },
   send() { S.view = { v: 'send', sel: {} }; render(); },
   addone() {
@@ -493,7 +511,8 @@ const ACT = {
     run(async () => {
       const r = await API.rpc('add_contacts', { p: [row] });
       if (!r.added) throw new Error('That person is already in your base');
-      ['afirst', 'alast', 'aphone', 'aemail', 'ahow', 'agrp', 'aperm', 'anonews'].forEach(k => delete S.form[k]);
+      if (!online && F('ahood')) await API.rpc('pick_neighborhood', { p_contact: r.ids[0], p_neighborhood: F('ahood') });
+      ['afirst', 'alast', 'aphone', 'aemail', 'ahow', 'agrp', 'aperm', 'anonews', 'ahood'].forEach(k => delete S.form[k]); S.look = null;
       S.view = { v: 'person', id: r.ids[0] }; S.tab = 'base';
     }, 'Added');
   },
@@ -531,11 +550,12 @@ const ACT = {
 };
 
 document.addEventListener('click', e => {
-  const el = e.target.closest('[data-act],[data-tab],[data-person],[data-fold],[data-setf],[data-asked],[data-sent],[data-reply],[data-rank],[data-int],[data-sv],[data-issue],[data-want],[data-psec],[data-msec],[data-mode],[data-afilter],[data-rsvp],[data-hsec],[data-status],[data-confirm],[data-publish]');
+  const el = e.target.closest('[data-act],[data-pick],[data-tab],[data-person],[data-fold],[data-setf],[data-asked],[data-sent],[data-reply],[data-rank],[data-int],[data-sv],[data-issue],[data-want],[data-psec],[data-msec],[data-mode],[data-afilter],[data-rsvp],[data-hsec],[data-status],[data-confirm],[data-publish]');
   if (!el) return; const d = el.dataset, V = S.view, c = V && V.v === 'person' ? byId(V.id) : null;
   const toggle = (arr, v) => arr.includes(v) ? arr.filter(x => x !== v) : [...arr, v];
   if (d.asked) { if (el.tagName !== 'A') e.preventDefault(); if (d.act) ACT[d.act](); setTimeout(() => { if (S.view && S.view.v === 'person') { S.view.asked = d.asked; S.keepScroll = true; render(); } }, el.tagName === 'A' ? 400 : 0); return; }
   if (d.act) { if (el.tagName !== 'A') e.preventDefault(); return ACT[d.act] && ACT[d.act](el); }
+  if (d.pick) { const m = S.look && S.look.res && S.look.res.matches[+d.pick]; if (!m) return; S.form.afirst = m.first; S.form.alast = m.last; S.form.ahood = m.neighborhood; S.keepScroll = true; return render(); }
   if (d.tab) { S.tab = d.tab; S.view = null; if (d.tab === 'me') S.meOpen = ''; return render(); }
   if (d.person) { S.view = { v: 'person', id: d.person }; return render(); }
   if (d.fold) { S.fold[d.fold] = !S.fold[d.fold]; S.keepScroll = true; return render(); }
@@ -565,6 +585,7 @@ document.addEventListener('click', e => {
 document.addEventListener('input', e => {
   const el = e.target, d = el.dataset, V = S.view;
   if (d.f) S.form[d.f] = el.type === 'checkbox' ? el.checked : el.value;
+  if (d.f === 'afirst' || d.f === 'alast') { delete S.form.ahood; const x = $('#picked') || $('#looklist'); if (x) x.remove(); const y = $('#lookres'); if (y) y.remove(); S.look = null; }
   if (el.id === 'pq') { S.q = el.value; $('#blist').innerHTML = baseList(); }
   if ('msg' in d) { V.msg = el.value; const a = $('#smsbtn'), c = byId(V.id); if (a && c) a.href = smsOne(c.phone, el.value); }
   if ('stext' in d) V.text = el.value;
