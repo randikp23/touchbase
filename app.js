@@ -214,7 +214,7 @@ function baseList() {
   const q = S.q.trim().toLowerCase(), B = S.base.filter(c => !q || full(c).toLowerCase().includes(q) || (c.preferred_name || '').toLowerCase().includes(q)),
     G = [['next', 'Reach out next', 'not contacted yet'], ['wait', 'Waiting to hear back', 'you reached out'], ['talk', 'Talked with', 'you have talked'], ['rest', 'Resting', 'no messages for now']];
   if (!S.base.length) return `<div class="card"><h3>Start with the people you know</h3><p>Add friends, family and neighbors who live in Ward 4. TouchBase checks each one against Ward 4 voter registration.</p><div class="acts"><button class="btn" data-act="add">${ic('plus')} Add someone</button></div></div>`;
-  if (!B.length) return `<p class="note">No one matches “${esc(S.q)}”.</p>`;
+  if (!B.length) return `<div class="card" id="nomatch"><p>No one <b>in your base</b> matches “${esc(S.q.trim())}”. This box searches the people you have already added, not the voter list.</p><div class="acts"><button class="btn" data-act="addq">${ic('plus')} Add ${esc(S.q.trim())} to my base</button></div></div>`;
   return G.map(([k, label, sub]) => {
     const L = B.filter(c => grpOf(c) === k); if (!L.length) return '';
     const shut = !!S.fold[k] && !q;
@@ -225,7 +225,7 @@ function baseList() {
 function pBase() {
   const B = S.base;
   return `<div class="bhead"><h2>My base</h2><span class="cnt" id="bcnt">${B.length} people · ${B.filter(c => c.status !== 'new').length} talked with</span><button class="btn small ghost" data-act="add">${ic('plus')} Add</button></div>
-  <input type="search" id="pq" placeholder="Search by name" value="${esc(S.q)}">
+  <input type="search" id="pq" placeholder="Search the people in my base" value="${esc(S.q)}">
   <p class="note bhint" id="bhint" style="margin:0">Tap a name to message one person, or <button class="btn quiet" id="bulkbtn" data-act="send">message several at once</button>.</p>
   <div id="blist" style="display:flex;flex-direction:column;gap:10px">${baseList()}</div>`;
 }
@@ -481,6 +481,7 @@ const ACT = {
     run(() => API.rpc('request_access', { p_first: F('jfirst'), p_last: F('jlast'), p_phone: F('jphone'), p_team: F('jteam'), p_code: store.get(JOIN_KEY) }));
   },
   add() { S.view = { v: 'add' }; render(); },
+  addq() { const t = S.q.trim().split(/\s+/); S.form.afirst = t.shift() || ''; S.form.alast = t.join(' '); S.form.asrc = ''; S.q = ''; S.view = { v: 'add' }; render(); },
   bulk() { S.view = { v: 'bulk' }; render(); },
   send() { S.view = { v: 'send', sel: {} }; render(); },
   addone() {
