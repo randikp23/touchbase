@@ -77,3 +77,6 @@ a.btn{text-decoration:none;display:inline-block}
 /* Staff hub: the add-an-action form folds away */
 #addact>summary{font-weight:700;font-size:15px}
 #addact .card{border:0;padding:0;background:transparent}
+
+button.logo,button.camp{border:0;background:none;padding:0;cursor:pointer;font-family:inherit}
+button.logo:focus-visible,button.camp:focus-visible{outline:2px solid var(--brand);outline-offset:3px;border-radius:4px}

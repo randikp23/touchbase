@@ -128,8 +128,8 @@ function render() {
   const app = $('#app'), signedIn = S.state === 'approved';
   app.classList.toggle('wide', !!(S.view && S.view.v === 'hub'));
   $('#top').innerHTML = S.view
-    ? `<button class="back" data-act="back">‹ Back</button><span class="camp" style="margin-left:auto">TouchBase</span>`
-    : `<span class="logo">TouchBase</span><span class="camp" style="margin-left:auto">Karim Marshall · Ward 4</span>`;
+    ? `<button class="back" data-act="back">‹ Back</button>${signedIn ? '<button class="camp" id="tbhome" data-act="gohome" title="Go to Home" style="margin-left:auto">TouchBase</button>' : '<span class="camp" style="margin-left:auto">TouchBase</span>'}`
+    : `${signedIn ? '<button class="logo" id="tbhome" data-act="gohome" title="Go to Home">TouchBase</button>' : '<span class="logo">TouchBase</span>'}<span class="camp" style="margin-left:auto">Karim Marshall · Ward 4</span>`;
   const nav = $('#nav'); nav.hidden = !signedIn || !!S.view;
   nav.innerHTML = TABS.map(([k, l, i]) => `<button data-tab="${k}" class="${S.tab === k ? 'on' : ''}">${ic(i)}${l}</button>`).join('');
   const body = $('#body'), keep = body.scrollTop;
@@ -692,6 +692,7 @@ const upd = (id, p) => run(() => { S.keepScroll = true; return API.rpc('update_c
 const copy = async (text, msg) => { try { await navigator.clipboard.writeText(text); toast(msg || 'Copied'); } catch (e) { toast('Press and hold the text to copy it'); } };
 const ACT = {
   back() { const fix = S.view && S.view.fix; S.look = null; delete S.form.aref; delete S.form.ahood; if (fix) { S.form.afirst = ''; S.form.alast = ''; } S.view = fix ? { v: 'person', id: fix } : null; render(); },
+  gohome() { if (S.state !== 'approved') return; S.look = null; delete S.form.aref; delete S.form.ahood; S.view = null; S.tab = 'home'; render(); $('#body').scrollTop = 0; },
   reload() { S.state = 'loading'; render(); boot(); },
   async signin() {
     const email = String(F('email')).trim().toLowerCase();
