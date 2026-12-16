@@ -232,7 +232,8 @@ function pBase() {
   const B = S.base;
   return `<div class="bhead"><h2>My base</h2><span class="cnt" id="bcnt">${B.length} people · ${B.filter(c => c.status !== 'new').length} talked with</span><button class="btn small ghost" data-act="add">${ic('plus')} Add</button></div>
   <input type="search" id="pq" placeholder="Search the people in my base" value="${esc(S.q)}">
-  <p class="note bhint" id="bhint" style="margin:0">Tap a name to message one person, or <button class="btn quiet" id="bulkbtn" data-act="send">text several at once, each with their own name</button>.</p>
+  ${B.some(canMsg) ? `<button class="msec go" id="bulkbtn" data-act="send"><i class="badge">${ic('chat')}</i><span><b>Text several people at once</b><small>One message, each with their own name</small></span><em aria-hidden="true">›</em></button>` : ''}
+  <p class="note bhint" id="bhint" style="margin:0">Tap a name to message one person.</p>
   ${B.some(c => c.match_state === 'not_found') ? `<button class="msec" id="tocheck" data-person="${B.find(c => c.match_state === 'not_found').id}"><span><b>${B.filter(c => c.match_state === 'not_found').length} not found on the voter list yet</b><small>Their registration may be under a legal name. Tap to check one.</small></span></button>` : ''}
   <div id="blist" style="display:flex;flex-direction:column;gap:10px">${baseList()}</div>`;
 }
