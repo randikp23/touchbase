@@ -486,8 +486,8 @@ function pMe() {
 
 /* ---------- staff hub ---------- */
 async function loadHub() {
-  const [over, people, outreach, voters] = await Promise.all([API.rpc('hub_overview'), API.list('supporters'), API.rpc('staff_outreach', { p_limit: 200 }), API.rpc('staff_voters_status', { p_recheck: false })]);
-  S.hub = { over, people: people.sort((a, b) => a.last_name.localeCompare(b.last_name)), outreach, voters };
+  const [over, people, outreach, voters, cal] = await Promise.all([API.rpc('hub_overview'), API.list('supporters'), API.rpc('staff_outreach', { p_limit: 200 }), API.rpc('staff_voters_status', { p_recheck: false }), API.rpc('staff_calendar').catch(() => ({}))]);
+  S.hub = { over, people: people.sort((a, b) => a.last_name.localeCompare(b.last_name)), outreach, voters, cal: cal || {} };
 }
 function pHub() {
   const H = S.hub, sec = S.view.sec || 'over';
@@ -535,7 +535,7 @@ function pHub() {
     ${S.vres ? `<div class="scroll" style="margin-top:10px"><table class="t" id="vtable"><tr><th>Name</th><th>Address</th><th>Neighborhood</th><th>Precinct</th><th>Usually votes</th></tr>${S.vres.map(x => `<tr><td>${esc(vname({ first: x.first_name, mi: x.middle_initial, last: x.last_name, suffix: x.suffix }))}</td><td>${esc(x.address || '')}${x.unit ? ' · ' + esc(x.unit) : ''}</td><td>${esc(x.neighborhood || '')}</td><td>${esc(x.precinct || '')}</td><td>${x.usually_votes ? 'Yes' : 'No'}</td></tr>`).join('') || '<tr><td colspan="5">No voter matches.</td></tr>'}</table></div>` : ''}</div>`;
   }
   const kinds = Object.entries(ATYPES);
-  return tabs + `<div class="card"><h3>Add an action</h3><label class="f">Title<input type="text" data-f="ntitle" value="${esc(F('ntitle'))}"></label>
+  return tabs + calCard(H.cal || {}) + `<div class="card"><h3>Add an action</h3><label class="f">Title<input type="text" data-f="ntitle" value="${esc(F('ntitle'))}"></label>
     <div class="two2"><label class="f">Kind<select data-f="nkind">${kinds.map(([k, l]) => opt(k, l, F('nkind') || 'mg')).join('')}</select></label><label class="f">Starts<input type="datetime-local" data-f="nstart" value="${esc(F('nstart'))}"></label></div>
     <div class="two2"><label class="f">Place<input type="text" data-f="nplace" value="${esc(F('nplace'))}"></label><label class="f">Neighborhood<input type="text" data-f="narea" value="${esc(F('narea'))}"></label></div>
     <label class="f">What to expect<input type="text" data-f="nwhat" value="${esc(F('nwhat'))}"></label>
@@ -544,12 +544,43 @@ function pHub() {
     <div class="acts"><button class="btn" data-act="nsave">Add and publish</button></div></div>
   ${S.actions.map(a => {
     const su = S.allSignups.filter(s => s.action_id === a.id && s.status !== 'cancelled');
-    return `<div class="card" data-haction="${a.id}"><h3>${esc(a.title)} <span class="pill ${a.published ? 'good' : 'mute'}">${a.published ? 'Published' : 'Hidden'}</span></h3><p>${esc(ATYPES[a.kind] || '')}${a.starts_at ? ' · ' + esc(when(a.starts_at)) : ''} · ${ptsB(a.points_rsvp)} ${ptsB(a.points_attend, a.inperson)}</p>
+    if (S.actEdit === a.id) return actEditCard(a, kinds);
+    return `<div class="card" data-haction="${a.id}"><h3>${esc(a.title)} <span class="pill ${a.published ? 'good' : 'mute'}">${a.published ? 'Published' : 'Hidden'}</span>${a.cal_uid ? ` <span class="pill ${a.cal_gone ? 'warn' : 'blue'}">${a.cal_gone ? 'No longer on the calendar' : 'From the calendar'}</span>` : ''}</h3><p>${esc(ATYPES[a.kind] || '')}${a.starts_at ? ' · ' + esc(when(a.starts_at)) : ''} · ${ptsB(a.points_rsvp)} ${ptsB(a.points_attend, a.inperson)}</p>
     ${su.map(s => { const p = H.people.find(x => x.id === s.supporter_id) || {}; return `<div class="linkrow"><span>${esc((p.first_name || '') + ' ' + (p.last_name || ''))}<small>${esc(s.status)}</small></span><button class="btn small" data-confirm="${a.id}" data-sid="${s.supporter_id}" data-came="1">Came</button><button class="btn small ghost" data-confirm="${a.id}" data-sid="${s.supporter_id}" data-came="0">Missed</button></div>`; }).join('') || '<p class="note">No sign-ups yet.</p>'}
-    <div class="acts"><button class="btn small ghost" data-publish="${a.id}" data-to="${a.published ? 0 : 1}">${a.published ? 'Hide' : 'Publish'}</button></div></div>`;
+    <div class="acts"><button class="btn small ghost" data-act="aedit" data-id="${a.id}">Edit</button><button class="btn small ghost" data-publish="${a.id}" data-to="${a.published ? 0 : 1}">${a.published ? 'Hide' : 'Publish'}</button></div></div>`;
   }).join('')}`;
 }
 
+const CALHOST = h => /google/.test(h || '') ? 'Google Calendar' : /outlook/.test(h || '') ? 'Outlook' : /icloud/.test(h || '') ? 'iCloud Calendar' : 'the calendar';
+const localInput = t => { if (!t) return ''; const d = new Date(t), z = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}T${z(d.getHours())}:${z(d.getMinutes())}`; };
+/* the campaign calendar: connected once by an admin with the calendar's private iCal link, then read every 15 minutes */
+function calCard(cal) {
+  const admin = S.me.role === 'admin', L = cal.last || {}, bad = cal.last_ok === false, n = (x, w) => x + ' ' + w + (x === 1 ? '' : 's');
+  const left = cal.last_ok ? [L.all_day_left_out ? n(L.all_day_left_out, 'all-day event') + ' left out' : '', L.repeats_first_date_only ? n(L.repeats_first_date_only, 'monthly or yearly repeat') + ' brought in for the first date only' : ''].filter(Boolean).join(' · ') : '';
+  return `<div class="card" id="calcard"><h3>Campaign calendar${cal.connected ? ` <span class="pill ${bad ? 'warn' : 'good'}">${bad ? 'Could not be read' : 'Connected'}</span>` : ''}</h3>
+    ${cal.connected ? `<p>TouchBase reads ${esc(CALHOST(cal.host))} every 15 minutes.${cal.last_at ? ' Last checked ' + esc(when(cal.last_at)) + '.' : ''}</p>
+      ${bad ? `<p id="calerr">${esc(L.error || 'The calendar could not be reached.')} The actions already here are unchanged.</p>` : `<p id="calcount"><b>${cal.upcoming || 0}</b> upcoming from the calendar · <b>${cal.hidden || 0}</b> hidden, waiting for you to publish.</p>`}
+      ${left ? `<p class="note">${esc(left)}.</p>` : ''}
+      <p class="note">New events arrive hidden. Open Edit to set the kind, points and what to expect, then Publish. The title, time and place follow the calendar; the calendar's notes are never copied.</p>
+      <div class="acts"><button class="btn small" data-act="calsync">Check now</button>${admin ? '<button class="btn small quiet" data-act="caloff">Disconnect</button>' : ''}</div>`
+    : admin ? `<p>Connect a Google or Outlook calendar and its events show up here as hidden actions for you to publish.</p>
+      <label class="f">The calendar's private iCal link<input type="url" data-f="calurl" value="${esc(F('calurl'))}" placeholder="https://calendar.google.com/calendar/ical/…/basic.ics" autocomplete="off"></label>
+      <div class="acts"><button class="btn" data-act="calon">Connect the calendar</button></div>
+      <p class="note">Google Calendar: in the calendar's settings, copy "Secret address in iCal format". Outlook: publish the calendar and copy its ICS link. Anyone who has this link can read the whole calendar, so paste it only here.</p>`
+      : '<p>No calendar is connected yet. An admin can connect one.</p>'}</div>`;
+}
+function actEditCard(a, kinds) {
+  const E = k => F('e_' + k), cal = !!a.cal_uid;
+  return `<div class="card" data-haction="${a.id}" id="actedit"><h3>Edit: ${esc(a.title)}</h3>
+    ${cal ? '<p class="note">This came from the calendar. Change its title, time or place there and TouchBase will follow.</p>'
+      : `<label class="f">Title<input type="text" data-f="e_title" value="${esc(E('title'))}"></label><div class="two2"><label class="f">Starts<input type="datetime-local" data-f="e_start" value="${esc(E('start'))}"></label><label class="f">Place<input type="text" data-f="e_place" value="${esc(E('place'))}"></label></div>`}
+    <div class="two2"><label class="f">Kind<select data-f="e_kind">${kinds.map(([k, l]) => opt(k, l, E('kind'))).join('')}</select></label><label class="f">Neighborhood<input type="text" data-f="e_area" value="${esc(E('area'))}"></label></div>
+    <label class="f">What to expect<input type="text" data-f="e_what" value="${esc(E('what'))}"></label>
+    <label class="f">Link for details or sign-up (optional)<input type="url" data-f="e_link" value="${esc(E('link'))}" placeholder="https://…"></label>
+    <div class="two2"><label class="f">Points for signing up<input type="number" data-f="e_rsvp" value="${esc(E('rsvp'))}"></label><label class="f">Points for taking part<input type="number" data-f="e_att" value="${esc(E('att'))}"></label></div>
+    <label class="cb"><input type="checkbox" data-f="e_inp" ${E('inp') ? 'checked' : ''}> In person (navy points)</label><label class="cb"><input type="checkbox" data-f="e_asg" ${E('asg') ? 'checked' : ''}> This week's assignment</label><label class="cb"><input type="checkbox" data-f="e_full" ${E('full') ? 'checked' : ''}> Full: no more sign-ups</label>
+    <div class="acts"><button class="btn small" data-act="asave">Save</button>${a.published ? '' : '<button class="btn small ghost" data-act="asavepub">Save and publish</button>'}<button class="btn small quiet" data-act="acancel">Cancel</button></div></div>`;
+}
 /* load the voter file the Supporter CRM saves: key, first, last, neighborhood, precinct, usually_votes */
 async function loadVoters(text) {
   const rows = parseDelimited(text), L = S.vload = { busy: false, done: 0, total: 0, err: '', msg: '' };
@@ -666,6 +697,22 @@ const ACT = {
       await API.rpc('staff_save_action', { p: { title: F('ntitle'), kind: F('nkind') || 'mg', inperson: !!F('ninp'), starts_at: F('nstart') ? new Date(F('nstart')).toISOString() : null, place: F('nplace'), area: F('narea'), what: F('nwhat'), points_rsvp: +(F('nrsvp') || 5), points_attend: +(F('natt') || 30), is_assignment: !!F('nasg'), published: true } });
       ['ntitle', 'nstart', 'nplace', 'narea', 'nwhat', 'ninp', 'nasg'].forEach(k => delete S.form[k]);
     }, 'Published');
+  },
+  calon() { const u = String(F('calurl')).trim(); if (!u) return toast('Paste the link first'); run(async () => { await API.rpc('staff_set_calendar', { p_url: u }); delete S.form.calurl; }, 'Calendar connected'); },
+  calsync() { run(() => API.rpc('staff_sync_calendar'), 'Checked the calendar'); },
+  caloff() { run(() => API.rpc('staff_set_calendar', { p_url: '' }), 'Calendar disconnected'); },
+  aedit(el) { const a = S.actions.find(x => x.id === el.dataset.id); if (!a) return; S.actEdit = a.id;
+    Object.assign(S.form, { e_title: a.title, e_start: localInput(a.starts_at), e_place: a.place || '', e_kind: a.kind, e_area: a.area || '', e_what: a.what || '', e_link: a.link || '', e_rsvp: String(a.points_rsvp), e_att: String(a.points_attend), e_inp: a.inperson, e_asg: a.is_assignment, e_full: a.is_full });
+    S.keepScroll = true; render(); },
+  acancel() { S.actEdit = null; S.keepScroll = true; render(); },
+  asavepub() { ACT.asave(null, true); },
+  asave(el, pub) {
+    const a = S.actions.find(x => x.id === S.actEdit); if (!a) return; const E = k => F('e_' + k), link = String(E('link') || '').trim();
+    if (link && !/^https:\/\/\S+$/.test(link)) return toast('The link must start with https://');
+    const p = { id: a.id, kind: E('kind'), area: E('area'), what: E('what'), link: link || null, points_rsvp: +(E('rsvp') || 0), points_attend: +(E('att') || 0), inperson: !!E('inp'), is_assignment: !!E('asg'), is_full: !!E('full') };
+    if (!a.cal_uid) { if (!String(E('title') || '').trim()) return toast('Give it a title'); Object.assign(p, { title: E('title'), place: E('place'), starts_at: E('start') ? new Date(E('start')).toISOString() : null }); }
+    if (pub) p.published = true;
+    run(async () => { await API.rpc('staff_save_action', { p }); S.actEdit = null; S.keepScroll = true; }, pub ? 'Saved and published' : 'Saved');
   },
   /* bulk upload */
   bulkall() { S.view.rows.forEach(r => r.on = !!(r.res && (r.res.registered || r.res.maybe))); S.keepScroll = true; render(); },
