@@ -319,7 +319,8 @@ function pPerson() {
     ${c.email ? `<label class="cb"><input type="checkbox" data-news ${c.newsletter_ok ? 'checked' : ''}> ${esc(nm(c))} is fine getting the campaign newsletter</label>` : ''}
     ${c.source === 'online' ? `<p class="note">Added from ${esc((PLAT.find(p => p[0] === c.platform) || [])[1] || 'social media')}, with their permission.</p>` : ''}
     <div class="acts"><button class="btn quiet" style="color:var(--crit)" data-act="remove">Remove from my base</button></div>`;
-  const secs = [['went', 'After you talk', 'Ranking, interest, the campaign\'s questions', went], ['want', 'What they care about', 'Issues and what they would like', want], ['about', 'About', 'How you know them, number, email', about]];
+  const pet = c.match_state === 'matched' ? `<label class="cb" id="petbox" style="margin-top:12px"><input type="checkbox" data-pet ${c.signed_petition ? 'checked' : ''}> ${esc(nm(c))} signed the petition to put Karim on the ballot</label>` : '';
+  const secs = [['went', 'After you talk', 'Ranking, interest, petition, the campaign\'s questions', went + pet], ['want', 'What they care about', 'Issues and what they would like', want], ['about', 'About', 'How you know them, number, email', about]];
   return head + send + rec + secs.map(([k, b, s, html]) => `<button class="msec${sec === k ? ' on' : ''}" id="ps-${k}" data-psec="${k}"><span><b>${b}</b><small>${s}</small></span></button>${sec === k ? `<div class="card" id="pc-${k}">${html}</div>` : ''}`).join('');
 }
 
@@ -1001,6 +1002,7 @@ document.addEventListener('change', e => {
   if (d.upd) upd(V.id, { [d.upd]: el.value || null });
   if (d.updt) upd(V.id, { [d.updt]: el.value });
   if ('news' in d) upd(V.id, { newsletter_ok: el.checked });
+  if ('pet' in d) upd(V.id, { petition: el.checked });
   if (d.sel) { V.sel[d.sel] = el.checked; S.keepScroll = true; render(); }
   if (d.sf) { V[d.sf] = el.value; S.keepScroll = true; render(); }
   if (d.bulk) { V.rows[+d.bulk].on = el.checked; S.keepScroll = true; render(); }
