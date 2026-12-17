@@ -84,3 +84,5 @@ button.logo:focus-visible,button.camp:focus-visible{outline:2px solid var(--bran
 table.t td.rowacts{white-space:nowrap}td.rowacts .btn+.btn{margin-left:6px}#pedit>td{background:var(--bg,#f6f7fa);padding:12px}#pedit .in{position:sticky;left:12px;width:min(640px,calc(100vw - 58px))}.namebtn{border:0;background:none;padding:0;font:inherit;font-weight:600;color:var(--brand);text-align:left;cursor:pointer}#pedit .f{margin-top:8px}#pmore{flex-wrap:wrap;align-items:center}
 
 .appl{border-top:1px solid var(--line);padding:12px 0 4px;margin-top:10px}.appl small{color:var(--fg2);font-size:12.5px}.appl>small{display:block;margin-top:2px}.appl .f{margin-top:8px;max-width:640px}.appl .acts{flex-wrap:wrap;align-items:center}
+
+.lurl{display:block;word-break:break-all;color:var(--fg2)}

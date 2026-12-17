@@ -107,6 +107,7 @@ async function refresh() {
     API.rpc('my_base'), API.list('teams'), API.list('lists'), API.list('settings'),
     API.list('actions'), API.list('signups'), API.list('points'), API.list('posts'), API.list('share_kits')]);
   S.kits = kits.sort((a, b) => b.created_at.localeCompare(a.created_at));
+  S.links = await API.rpc('my_links').catch(() => []);
   S.base = (base || []).sort((x, y) => x.created_at.localeCompare(y.created_at) || (x.last_name + ' ' + x.first_name).localeCompare(y.last_name + ' ' + y.first_name)); S.teams = teams.sort((a, b) => a.name.localeCompare(b.name));
   S.lists = lists.filter(l => l.active).sort((a, b) => a.ord - b.ord);
   S.settings = Object.fromEntries(settings.map(s => [s.key, s.value]));
@@ -261,7 +262,7 @@ function rowState(c) {
   return `<span class="pill ${ST[c.status][1]}">${ST[c.status][0]}</span>`;
 }
 const ASKS = ['sign', 'host', 'vol', 'canvass', 'phone', 'give', 'door', 'call'];
-const involved = () => { const u = (cfg('campaign') || {}).involved; return u && S.me ? u + (u.includes('?') ? '&' : '?') + 'ref=' + encodeURIComponent(S.me.link_code) : ''; };
+const involved = () => { const L = (S.links || []).find(l => l.key === 'involved'); if (L) return L.url; const u = (cfg('campaign') || {}).involved; return u && S.me ? u + (u.includes('?') ? '&' : '?') + 'ref=' + encodeURIComponent(S.me.link_code) : ''; };
 const asked = c => (c.wants || []).some(w => w !== 'undecided');
 function baseList() {
   const q = S.q.trim().toLowerCase(), B = S.base.filter(c => (S.bf !== 'asked' || asked(c)) && (!q || full(c).toLowerCase().includes(q) || (c.preferred_name || '').toLowerCase().includes(q))),
@@ -485,7 +486,9 @@ function saveFiles(files) { files.forEach(f => { const a = document.createElemen
 function pShare() {
   const p = F('splat'), P = PLAT.find(x => x[0] === p), boards = cfg('boards') || [], kits = liveKits(), kit = curKit(),
     text = kit ? kit.body : script('post'), imgs = kit ? kit.images : [], link = PLINK[p];
-  return `<h2>Share</h2><p class="sub">Public posts to your followers, friends and neighbors. One-to-one messages live in My base.</p>
+  const kitc = (S.links || []).length ? `<div class="card" id="toolkit"><h3>My toolkit</h3><p>Campaign links with your own code on them. When someone taps one, the campaign knows they came through you.</p>
+    ${S.links.map(l => `<div class="linkrow" data-link="${esc(l.key)}"><span><b>${esc(l.label)}</b><small class="lurl">${esc(l.url)}</small><small>${l.track ? (l.taps ? `${l.taps} ${l.taps === 1 ? 'tap' : 'taps'} so far` : 'No taps yet') + ` · +${pt('tap')} the first tap each day` : 'Donations through this link are credited to you in the campaign’s records'}</small></span><button class="btn small" data-act="copylink" data-key="${esc(l.key)}">Copy</button></div>`).join('')}</div>` : '';
+  return `<h2>Share</h2><p class="sub">Public posts to your followers, friends and neighbors. One-to-one messages live in My base.</p>${kitc}
   <div class="card"><h3>1. Where are you posting?</h3><div class="chips plats">${PLAT.map(x => `<button class="chip${p === x[0] ? ' on' : ''}" data-setf="splat" data-val="${x[0]}">${ic(x[2])} ${x[1]}</button>`).join('')}</div>
   ${p === 'board' ? `<p class="note" style="margin-top:8px" id="wherenote">Boards that count: ${boards.map(esc).join(', ')}. The post must have a public link.</p>` : ''}</div>
   ${P ? `<div class="card" id="kitcard"><h3>2. Get your post ready</h3>
@@ -565,8 +568,8 @@ function pMe() {
 
 /* ---------- staff hub ---------- */
 async function loadHub() {
-  const [over, people, outreach, voters, cal, vet, reqs] = await Promise.all([API.rpc('hub_overview'), API.list('supporters'), API.rpc('staff_outreach', { p_limit: 200 }), API.rpc('staff_voters_status', { p_recheck: false }), API.rpc('staff_calendar').catch(() => ({})), API.rpc('staff_vetting').catch(() => ({})), API.rpc('staff_requests').catch(() => [])]);
-  S.hub = { over, people: people.sort((a, b) => a.last_name.localeCompare(b.last_name)), outreach, voters, cal: cal || {}, vet: vet || {}, reqs: reqs || [] };
+  const [over, people, outreach, voters, cal, vet, reqs, links] = await Promise.all([API.rpc('hub_overview'), API.list('supporters'), API.rpc('staff_outreach', { p_limit: 200 }), API.rpc('staff_voters_status', { p_recheck: false }), API.rpc('staff_calendar').catch(() => ({})), API.rpc('staff_vetting').catch(() => ({})), API.rpc('staff_requests').catch(() => []), API.rpc('staff_links').catch(() => [])]);
+  S.hub = { over, people: people.sort((a, b) => a.last_name.localeCompare(b.last_name)), outreach, voters, cal: cal || {}, vet: vet || {}, reqs: reqs || [], links: links || [] };
 }
 function pHub() {
   const H = S.hub, sec = S.view.sec || 'over';
@@ -590,7 +593,12 @@ function pHub() {
     <div class="card scroll"><p class="note" style="margin:0 0 6px">Tap a name to edit, remove or delete that person.</p><table class="t" id="ptable"><tr><th>Name</th><th>Email</th><th>Team</th><th>Voter</th><th>Role</th><th>Status</th><th>Last active</th><th></th></tr>${H.people.filter(p => p.status !== 'pending').map(p => `<tr><td>${p.role === 'supporter' || S.me.role === 'admin' ? `<button class="namebtn" data-act="pedit" data-id="${p.id}" title="Edit">${esc(p.first_name + ' ' + p.last_name)}</button>` : esc(p.first_name + ' ' + p.last_name)}</td><td>${esc(p.email)}</td><td>${esc(tname(p.team_id))}</td><td>${esc(VLABEL[vetOf(p).status || 'unverified'])}</td><td>${esc(p.role)}</td><td>${esc(p.status)}</td><td>${p.user_id ? esc(day(p.last_active_at)) : 'Not signed in yet'}</td><td class="rowacts">${p.role === 'supporter' || S.me.role === 'admin' ? `<button class="btn small ghost" data-act="pedit" data-id="${p.id}">Edit</button>` : ''}${p.id === S.me.id ? '' : p.status === 'approved' ? `<button class="btn small ghost" data-status="paused" data-sid="${p.id}">Pause</button>` : `<button class="btn small ghost" data-status="approved" data-sid="${p.id}">${p.status === 'removed' ? 'Restore' : 'Resume'}</button>`}</td></tr>${S.pEdit === p.id ? personEdit(p) : ''}`).join('')}</table></div>`;
   }
   if (sec === 'outreach') return tabs + `<div class="card scroll"><table class="t" id="otable"><tr><th>When</th><th>Supporter</th><th>Person</th><th>Voter record</th><th>How</th><th>Reply</th><th>Status</th><th>With now</th></tr>${H.outreach.map(o => `<tr><td>${esc(day(o.at))}</td><td>${esc(o.supporter)}</td><td>${esc(o.contact || 'Removed from list')}</td><td>${esc(o.crm_key || 'Not matched')}</td><td>${esc(o.offline ? 'Talked · ' : '')}${esc(VIA[o.channel] || o.channel)}${o.bulk ? ' (several)' : ''}</td><td>${o.replied_at ? 'Replied' : 'No reply'}</td><td>${o.hold ? 'Resting' : ''}</td><td>${esc(o.holder || '')}</td></tr>`).join('') || '<tr><td colspan="8">No outreach yet.</td></tr>'}</table></div>`;
-  if (sec === 'kits') return tabs + `<div class="card" id="kitform"><h3>New post template</h3><p>A caption and up to 10 pictures for supporters to post. On Share, supporters pick from the templates showing here, newest first. They get the caption on their clipboard and the pictures in their photos in one tap. Anyone with a picture's web address can open it, so upload only what is meant to be public.</p>
+  const linkc = `<div class="card" id="linkcard"><h3>Links supporters share</h3><p>Each supporter gets these in My toolkit with their own code on them. A website link passes through TouchBase, which counts the tap and sends the visitor on. An ActBlue link goes straight to ActBlue with the supporter's code as its refcode, so donations show under that code in ActBlue's reports.</p>
+    ${(H.links || []).map(l => `<div class="linkrow" data-slink="${esc(l.key)}"${l.active ? '' : ' style="opacity:.55"'}><span><b>${esc(l.label)}</b> ${l.active ? '' : '<span class="pill">Hidden</span>'}<small class="lurl">${esc(l.url)}</small><small>${l.track ? `${l.taps} ${l.taps === 1 ? 'tap' : 'taps'}${l.top.length ? ' · most: ' + l.top.slice(0, 3).map(t => esc(t.name) + ' ' + t.taps).join(', ') : ''}` : 'Credited in ActBlue by refcode'}</small></span><button class="btn small ghost" data-lshow="${esc(l.key)}" data-on="${l.active ? '0' : '1'}">${l.active ? 'Hide' : 'Show'}</button></div>`).join('')}
+    <div class="two2" style="margin-top:10px"><label class="f">Name supporters see<input type="text" data-f="lklabel" value="${esc(F('lklabel'))}" placeholder="For example, Where Karim stands"></label><label class="f">Kind<select data-f="lkkind">${opt('site', 'A page on the campaign website', F('lkkind') || 'site')}${opt('actblue', 'An ActBlue donation form', F('lkkind') || 'site')}</select></label></div>
+    <label class="f">Address<input type="url" data-f="lkurl" value="${esc(F('lkurl'))}" placeholder="https://www.marshallfordc.com/…"></label>
+    <div class="acts"><button class="btn small" data-act="lsave">Add the link</button></div></div>`;
+  if (sec === 'kits') return tabs + linkc + `<div class="card" id="kitform"><h3>New post template</h3><p>A caption and up to 10 pictures for supporters to post. On Share, supporters pick from the templates showing here, newest first. They get the caption on their clipboard and the pictures in their photos in one tap. Anyone with a picture's web address can open it, so upload only what is meant to be public.</p>
     <label class="f">Name<input type="text" data-f="ktitle" value="${esc(F('ktitle'))}" placeholder="For example, Launch week"></label>
     <label class="f">Caption<textarea data-f="kbody" placeholder="What supporters will post">${esc(F('kbody'))}</textarea></label>
     <label class="f">Pictures, in the order to post them (JPG or PNG)<input type="file" id="kitfiles" accept="image/jpeg,image/png,image/webp" multiple></label>
@@ -833,6 +841,8 @@ const ACT = {
     toast('Getting the pictures…'); K.job.then(hand, e => toast('Text copied, but ' + e.message + '. Try again.'));
   },
   copyinv() { copy(involved(), 'Link copied'); },
+  copylink(el) { const l = (S.links || []).find(x => x.key === el.dataset.key); if (l) copy(l.url, 'Link copied'); },
+  lsave() { run(async () => { await API.rpc('staff_save_link', { p: { label: F('lklabel'), url: F('lkurl'), kind: F('lkkind') || 'site' } }); ['lklabel', 'lkurl', 'lkkind'].forEach(k => delete S.form[k]); S.keepScroll = true; }, 'Link added. Supporters see it in My toolkit.'); },
   copyjoin() { copy(location.origin + '/?join=' + S.me.link_code, 'Link copied'); },
   post() { run(async () => { const r = await API.rpc('submit_post', { p_platform: F('splat'), p_url: String(F('surl')).trim() }); if (r.result === 'already') throw new Error('You already saved that post'); delete S.form.surl; }, 'Post saved'); },
   saveme() { run(() => API.rpc('update_profile', { p: { preferred_name: S.form.mpref ?? S.me.preferred_name, phone: S.form.mphone ?? S.me.phone, team: S.form.mteam ?? (S.teams.find(x => x.id === S.me.team_id) || {}).name ?? '' } }).then(() => { delete S.form.mpref; delete S.form.mphone; delete S.form.mteam; }), 'Saved'); },
@@ -956,7 +966,7 @@ const ACT = {
 /* a folded form stays as the person left it when the screen redraws */
 document.addEventListener('toggle', e => { const t = e.target; if (t && t.id === 'addact') S.addOpen = t.open; if (t && t.id === 'caladd') S.calAdd = t.open; }, true);
 document.addEventListener('click', e => {
-  const el = e.target.closest('[data-act],[data-caloff],[data-atab],[data-awhen],[data-hostseen],[data-reqseen],[data-bf],[data-pick],[data-street],[data-home],[data-tab],[data-person],[data-fold],[data-setf],[data-asked],[data-sent],[data-reply],[data-rank],[data-int],[data-sv],[data-issue],[data-want],[data-psec],[data-msec],[data-mode],[data-afilter],[data-rsvp],[data-hsec],[data-status],[data-confirm],[data-publish],[data-kit]');
+  const el = e.target.closest('[data-act],[data-caloff],[data-atab],[data-awhen],[data-hostseen],[data-reqseen],[data-bf],[data-lshow],[data-pick],[data-street],[data-home],[data-tab],[data-person],[data-fold],[data-setf],[data-asked],[data-sent],[data-reply],[data-rank],[data-int],[data-sv],[data-issue],[data-want],[data-psec],[data-msec],[data-mode],[data-afilter],[data-rsvp],[data-hsec],[data-status],[data-confirm],[data-publish],[data-kit]');
   if (!el) return; const d = el.dataset, V = S.view, c = V && V.v === 'person' ? byId(V.id) : null;
   const toggle = (arr, v) => arr.includes(v) ? arr.filter(x => x !== v) : [...arr, v];
   if (d.asked) { if (el.tagName !== 'A') e.preventDefault(); if (d.act) ACT[d.act](); setTimeout(() => { if (S.view && S.view.v === 'person') { S.view.asked = d.asked; S.keepScroll = true; render(); } }, el.tagName === 'A' ? 400 : 0); return; }
@@ -992,6 +1002,7 @@ document.addEventListener('click', e => {
   if (d.caloff) return run(() => API.rpc('staff_remove_calendar', { p_id: +d.caloff }), 'Calendar disconnected');
   if (d.awhen) { S.awhen = d.awhen; return render(); }
   if (d.hostseen) return run(() => API.rpc('staff_host_seen', { p_supporter: d.hostseen }), 'Marked as contacted');
+  if (d.lshow) return run(() => { S.keepScroll = true; return API.rpc('staff_save_link', { p: { key: d.lshow, active: d.on === '1' } }); }, 'Saved');
   if (d.reqseen) return run(() => API.rpc('staff_request_seen', { p_id: +d.reqseen }), 'Marked as handled');
   if (d.bf !== undefined) { S.bf = d.bf; return render(); }
   if (d.rsvp) return run(() => API.rpc('rsvp', { p_action: d.rsvp, p_going: d.going === '1' }), d.going === '1' ? 'You are signed up' : 'Cancelled');

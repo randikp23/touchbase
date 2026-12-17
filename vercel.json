@@ -48,5 +48,11 @@
         }
       ]
     }
+  ],
+  "rewrites": [
+    {
+      "source": "/l/:key/:code",
+      "destination": "/go.html"
+    }
   ]
 }
