@@ -260,10 +260,14 @@ function rowState(c) {
   if (c.status === 'new' && sent(c)) return '<span class="pill warn">Waiting for a reply</span>';
   return `<span class="pill ${ST[c.status][1]}">${ST[c.status][0]}</span>`;
 }
+const ASKS = ['sign', 'host', 'vol', 'canvass', 'phone', 'give', 'door', 'call'];
+const involved = () => { const u = (cfg('campaign') || {}).involved; return u && S.me ? u + (u.includes('?') ? '&' : '?') + 'ref=' + encodeURIComponent(S.me.link_code) : ''; };
+const asked = c => (c.wants || []).some(w => w !== 'undecided');
 function baseList() {
-  const q = S.q.trim().toLowerCase(), B = S.base.filter(c => !q || full(c).toLowerCase().includes(q) || (c.preferred_name || '').toLowerCase().includes(q)),
+  const q = S.q.trim().toLowerCase(), B = S.base.filter(c => (S.bf !== 'asked' || asked(c)) && (!q || full(c).toLowerCase().includes(q) || (c.preferred_name || '').toLowerCase().includes(q))),
     G = [['next', 'Reach out next', 'not contacted yet'], ['wait', 'Waiting to hear back', 'you reached out'], ['talk', 'Talked with', 'you have talked'], ['rest', 'Resting', 'no messages for now']];
   if (!S.base.length) return `<div class="card"><h3>Start with the people you know</h3><p>Add friends, family and neighbors who live in Ward 4. TouchBase checks each one against Ward 4 voter registration.</p><div class="acts"><button class="btn" data-act="add">${ic('plus')} Add someone</button></div></div>`;
+  if (!B.length && !q && S.bf === 'asked') return `<div class="card" id="noasks"><p>Nobody in your base has asked for anything yet. When someone wants a yard sign, to volunteer, to host or anything else, open them and tick it under “What they care about”.</p></div>`;
   if (!B.length) return `<div class="card" id="nomatch"><p>No one <b>in your base</b> matches “${esc(S.q.trim())}”. This box searches the people you have already added, not the voter list.</p><div class="acts"><button class="btn" data-act="addq">Look up “${esc(S.q.trim())}” in the Ward 4 voter list</button></div></div>`;
   return G.map(([k, label, sub]) => {
     const L = B.filter(c => grpOf(c) === k); if (!L.length) return '';
@@ -276,6 +280,7 @@ function pBase() {
   const B = S.base;
   return `<div class="bhead"><h2>My base</h2><span class="cnt" id="bcnt">${B.length} people · ${B.filter(c => c.status !== 'new').length} talked with</span><button class="btn small ghost" data-act="add">${ic('plus')} Add</button></div>
   <input type="search" id="pq" placeholder="Search the people in my base" value="${esc(S.q)}">
+  ${S.base.length ? `<div class="chips" id="bfilter" style="margin-top:8px"><button class="chip${S.bf === 'asked' ? '' : ' on'}" data-bf="">Everyone</button><button class="chip${S.bf === 'asked' ? ' on' : ''}" data-bf="asked">Asked for something${S.base.filter(asked).length ? ' · ' + S.base.filter(asked).length : ''}</button></div>` : ''}
   ${B.some(canMsg) ? `<button class="msec go" id="bulkbtn" data-act="send"><i class="badge">${ic('chat')}</i><span><b>Text several people at once</b><small>One message, each with their own name</small></span><em aria-hidden="true">›</em></button>` : ''}
   <p class="note bhint" id="bhint" style="margin:0">Tap a name to message one person.</p>
   ${B.some(c => c.match_state === 'not_found') ? `<button class="msec" id="tocheck" data-person="${B.find(c => c.match_state === 'not_found').id}"><span><b>${B.filter(c => c.match_state === 'not_found').length} not found on the voter list yet</b><small>Their registration may be under a legal name. Tap to check one.</small></span></button>` : ''}
@@ -310,7 +315,10 @@ function pPerson() {
     <label class="f">How interested are they?</label><div class="chips">${INT.map(([v, l]) => chip('data-int', v, l, c.interest === v)).join('')}</div>
     ${survey.map(q => `<label class="f">${esc(q.q)}</label><div class="chips">${q.opts.map(o => `<button class="chip${(c.survey || {})[q.k] === o ? ' on' : ''}" data-sv="${esc(q.k)}" data-val="${esc(o)}">${esc(o)}</button>`).join('')}</div>`).join('')}`;
   const want = `<label class="f">What matters most to ${esc(nm(c))}?</label><div class="chips">${list('issue').map(i => chip('data-issue', i.value, i.value, c.issues.includes(i.value))).join('')}</div>
-    <label class="f">What would they like?</label><div class="chips">${list('want').map(i => chip('data-want', i.value, i.label || i.value, c.wants.includes(i.value))).join('')}</div>`;
+    <label class="f">What would they like?</label><div class="chips">${list('want').map(i => chip('data-want', i.value, i.label || i.value, c.wants.includes(i.value))).join('')}</div>
+    ${involved() && c.wants.some(w => w !== 'undecided') ? `<div id="invbox" style="margin-top:12px"><label class="f">Send ${esc(nm(c))} your Get involved link</label><div class="msgbox" id="invlink">${esc(involved())}</div>
+      <div class="acts"><button class="btn small" data-act="copyinv">Copy my link</button></div>
+      <p class="note">It is the campaign's Get involved page with your code on it, so the campaign knows ${esc(nm(c))} came through you. Let them fill in their own phone number or address there; do not take it down for them.${c.wants.some(w => ASKS.includes(w)) ? ' The campaign has also been told, and follows up within 2 days.' : ''}</p></div>` : ''}`;
   const about = `<label class="f">How you know them<select data-upd="how"><option value="">Pick one</option>${list('how').map(i => opt(i.value, i.value, c.how)).join('')}</select></label>
     <label class="f">Group<select data-upd="grp"><option value="">None</option>${list('group').map(i => opt(i.value, i.value, c.grp)).join('')}</select></label>
     <label class="f">What they like to be called<input type="text" data-updt="preferred_name" value="${esc(c.preferred_name || '')}"></label>
@@ -557,8 +565,8 @@ function pMe() {
 
 /* ---------- staff hub ---------- */
 async function loadHub() {
-  const [over, people, outreach, voters, cal, vet] = await Promise.all([API.rpc('hub_overview'), API.list('supporters'), API.rpc('staff_outreach', { p_limit: 200 }), API.rpc('staff_voters_status', { p_recheck: false }), API.rpc('staff_calendar').catch(() => ({})), API.rpc('staff_vetting').catch(() => ({}))]);
-  S.hub = { over, people: people.sort((a, b) => a.last_name.localeCompare(b.last_name)), outreach, voters, cal: cal || {}, vet: vet || {} };
+  const [over, people, outreach, voters, cal, vet, reqs] = await Promise.all([API.rpc('hub_overview'), API.list('supporters'), API.rpc('staff_outreach', { p_limit: 200 }), API.rpc('staff_voters_status', { p_recheck: false }), API.rpc('staff_calendar').catch(() => ({})), API.rpc('staff_vetting').catch(() => ({})), API.rpc('staff_requests').catch(() => [])]);
+  S.hub = { over, people: people.sort((a, b) => a.last_name.localeCompare(b.last_name)), outreach, voters, cal: cal || {}, vet: vet || {}, reqs: reqs || [] };
 }
 function pHub() {
   const H = S.hub, sec = S.view.sec || 'over';
@@ -632,8 +640,10 @@ function hubAttention(H) {
   const who = id => { const p = H.people.find(x => x.id === id) || {}; return ((p.first_name || '') + ' ' + (p.last_name || '')).trim() || 'A supporter'; }, act = id => (S.actions.find(a => a.id === id) || {}).title || 'an action';
   const fresh = S.allSignups.filter(x => x.status === 'going' && Date.now() - new Date(x.at).getTime() < 7 * 864e5).sort((a, b) => String(b.at).localeCompare(String(a.at)));
   const hosts = H.people.filter(p => p.host_offer_at && !p.host_seen_at);
-  if (!fresh.length && !hosts.length) return '';
+  const reqs = H.reqs || [];
+  if (!fresh.length && !hosts.length && !reqs.length) return '';
   return `<div class="card" id="attn"><h3>Needs a follow-up</h3>
+    ${reqs.map(r => `<div class="linkrow" data-req="${r.id}"><span><b>${esc(r.who)}</b> would like: ${esc(r.want)}<small>${esc(day(r.at))} · in ${esc(r.by)}’s My base · ${esc(r.by_email)}${r.voter ? ' · registered Ward 4 voter' : ''} · reply within 2 days</small></span><button class="btn small" data-reqseen="${r.id}">Handled</button></div>`).join('')}
     ${hosts.map(p => `<div class="linkrow"><span><b>${esc(who(p.id))}</b> offered to host a meet-and-greet<small>${esc(day(p.host_offer_at))} · ${esc(p.email)} · reply within 2 days</small></span><button class="btn small" data-hostseen="${p.id}">Contacted</button></div>`).join('')}
     ${fresh.length ? `<p style="margin-top:${hosts.length ? 8 : 0}px"><b>${fresh.length}</b> ${fresh.length === 1 ? 'sign-up' : 'sign-ups'} in the last 7 days.</p>${fresh.slice(0, 6).map(x => `<div class="linkrow"><span>${esc(who(x.supporter_id))}<small>${esc(act(x.action_id))} · signed up ${esc(day(x.at))}</small></span></div>`).join('')}<div class="acts"><button class="btn small ghost" data-hsec="actions">Open Actions to confirm who came</button></div>` : ''}</div>`;
 }
@@ -822,6 +832,7 @@ const ACT = {
     if (K.ready) return hand(K.ready);                       /* pictures already fetched: stays inside the tap */
     toast('Getting the pictures…'); K.job.then(hand, e => toast('Text copied, but ' + e.message + '. Try again.'));
   },
+  copyinv() { copy(involved(), 'Link copied'); },
   copyjoin() { copy(location.origin + '/?join=' + S.me.link_code, 'Link copied'); },
   post() { run(async () => { const r = await API.rpc('submit_post', { p_platform: F('splat'), p_url: String(F('surl')).trim() }); if (r.result === 'already') throw new Error('You already saved that post'); delete S.form.surl; }, 'Post saved'); },
   saveme() { run(() => API.rpc('update_profile', { p: { preferred_name: S.form.mpref ?? S.me.preferred_name, phone: S.form.mphone ?? S.me.phone, team: S.form.mteam ?? (S.teams.find(x => x.id === S.me.team_id) || {}).name ?? '' } }).then(() => { delete S.form.mpref; delete S.form.mphone; delete S.form.mteam; }), 'Saved'); },
@@ -945,7 +956,7 @@ const ACT = {
 /* a folded form stays as the person left it when the screen redraws */
 document.addEventListener('toggle', e => { const t = e.target; if (t && t.id === 'addact') S.addOpen = t.open; if (t && t.id === 'caladd') S.calAdd = t.open; }, true);
 document.addEventListener('click', e => {
-  const el = e.target.closest('[data-act],[data-caloff],[data-atab],[data-awhen],[data-hostseen],[data-pick],[data-street],[data-home],[data-tab],[data-person],[data-fold],[data-setf],[data-asked],[data-sent],[data-reply],[data-rank],[data-int],[data-sv],[data-issue],[data-want],[data-psec],[data-msec],[data-mode],[data-afilter],[data-rsvp],[data-hsec],[data-status],[data-confirm],[data-publish],[data-kit]');
+  const el = e.target.closest('[data-act],[data-caloff],[data-atab],[data-awhen],[data-hostseen],[data-reqseen],[data-bf],[data-pick],[data-street],[data-home],[data-tab],[data-person],[data-fold],[data-setf],[data-asked],[data-sent],[data-reply],[data-rank],[data-int],[data-sv],[data-issue],[data-want],[data-psec],[data-msec],[data-mode],[data-afilter],[data-rsvp],[data-hsec],[data-status],[data-confirm],[data-publish],[data-kit]');
   if (!el) return; const d = el.dataset, V = S.view, c = V && V.v === 'person' ? byId(V.id) : null;
   const toggle = (arr, v) => arr.includes(v) ? arr.filter(x => x !== v) : [...arr, v];
   if (d.asked) { if (el.tagName !== 'A') e.preventDefault(); if (d.act) ACT[d.act](); setTimeout(() => { if (S.view && S.view.v === 'person') { S.view.asked = d.asked; S.keepScroll = true; render(); } }, el.tagName === 'A' ? 400 : 0); return; }
@@ -981,6 +992,8 @@ document.addEventListener('click', e => {
   if (d.caloff) return run(() => API.rpc('staff_remove_calendar', { p_id: +d.caloff }), 'Calendar disconnected');
   if (d.awhen) { S.awhen = d.awhen; return render(); }
   if (d.hostseen) return run(() => API.rpc('staff_host_seen', { p_supporter: d.hostseen }), 'Marked as contacted');
+  if (d.reqseen) return run(() => API.rpc('staff_request_seen', { p_id: +d.reqseen }), 'Marked as handled');
+  if (d.bf !== undefined) { S.bf = d.bf; return render(); }
   if (d.rsvp) return run(() => API.rpc('rsvp', { p_action: d.rsvp, p_going: d.going === '1' }), d.going === '1' ? 'You are signed up' : 'Cancelled');
   if (d.hsec) { V.sec = d.hsec; return render(); }
   if (d.status) return run(() => { S.keepScroll = true; return API.rpc('staff_set_status', { p_supporter: d.sid, p_status: d.status }); }, d.status === 'removed' ? 'Removed. Their record is kept.' : 'Saved');
