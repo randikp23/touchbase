@@ -1,5 +1,5 @@
 'use strict';
-/* TouchBase app, first release. Every change goes through a database function that checks
+/* Base Run Go app, first release. Every change goes through a database function that checks
    who is asking; this file only shows what the database returns. */
 
 const CFG = window.TB_CONFIG || {};
@@ -130,8 +130,8 @@ function render() {
   const app = $('#app'), signedIn = S.state === 'approved';
   app.classList.toggle('wide', !!(S.view && S.view.v === 'hub'));
   $('#top').innerHTML = S.view
-    ? `<button class="back" data-act="back">‹ Back</button>${signedIn ? '<button class="camp" id="tbhome" data-act="gohome" title="Go to Home" style="margin-left:auto">TouchBase</button>' : '<span class="camp" style="margin-left:auto">TouchBase</span>'}`
-    : `${signedIn ? '<button class="logo" id="tbhome" data-act="gohome" title="Go to Home">TouchBase</button>' : '<span class="logo">TouchBase</span>'}<span class="camp" style="margin-left:auto">Karim Marshall · Ward 4</span>`;
+    ? `<button class="back" data-act="back">‹ Back</button>${signedIn ? '<button class="camp" id="tbhome" data-act="gohome" title="Go to Home" style="margin-left:auto">Base Run Go</button>' : '<span class="camp" style="margin-left:auto">Base Run Go</span>'}`
+    : `${signedIn ? '<button class="logo" id="tbhome" data-act="gohome" title="Go to Home">Base Run Go</button>' : '<span class="logo">Base Run Go</span>'}<span class="camp" style="margin-left:auto">Karim Marshall · Ward 4</span>`;
   const nav = $('#nav'); nav.hidden = !signedIn || !!S.view;
   nav.innerHTML = TABS.map(([k, l, i]) => `<button data-tab="${k}" class="${S.tab === k ? 'on' : ''}">${ic(i)}${l}</button>`).join('');
   const body = $('#body'), keep = body.scrollTop;
@@ -144,11 +144,11 @@ function render() {
    A step moves on when the thing it asks for has been done. Progress is kept on the device; the guide is always on the Me page. ---------- */
 const inView = v => !!(S.view && S.view.v === v), onTab = t => S.tab === t && !S.view;
 const GUIDE = [
-  { t: 'Welcome to TouchBase', modal: 1, x: n => `Hi ${n}. You help Karim most by reaching the people you already know. This guide walks you through setting up: your contacts, your first text, your first post, and where to find what the campaign is asking for.<br><br>You can stop any time. The guide stays on the <b>Me</b> page, under <b>Launch guide</b>.` },
+  { t: 'Welcome to Base Run Go', modal: 1, x: n => `Hi ${n}. You help Karim most by reaching the people you already know. This guide walks you through setting up: your contacts, your first text, your first post, and where to find what the campaign is asking for.<br><br>You can stop any time. The guide stays on the <b>Me</b> page, under <b>Launch guide</b>.` },
   { t: 'Open the Me page', x: () => 'Tap <b>Me</b> at the bottom of the screen.', sel: '#nav [data-tab=me]', done: () => onTab('me') },
   { t: 'Open Bulk contact upload', x: () => 'Tap <b>Bulk contact upload</b>. This is where the people in your phone come in.', sel: '#ms-bulk', done: () => inView('bulk') },
   { t: 'Choose your contacts file', x: () => 'Tap <b>Choose a file</b> and pick the contacts file from your phone. To make one: on an iPhone, open Contacts, hold <b>All Contacts</b> under Lists and tap Export. On Android, open Contacts, then Fix &amp; manage, then Export to file. No file handy? Skip this step and come back.', sel: '#bulkfile', up: 1, done: () => inView('bulk') && !!S.view.rows },
-  { t: 'Tick your people and add them', x: () => 'TouchBase has checked each name against the Ward 4 voter list. Tick the people you want, then tap <b>Add</b>. Anyone marked “possible” can be confirmed later from My base.', sel: '[data-act=bulkadd]', done: () => !inView('bulk') },
+  { t: 'Tick your people and add them', x: () => 'Base Run Go has checked each name against the Ward 4 voter list. Tick the people you want, then tap <b>Add</b>. Anyone marked “possible” can be confirmed later from My base.', sel: '[data-act=bulkadd]', done: () => !inView('bulk') },
   { t: 'Open My base', x: () => 'Tap <b>My base</b>. Everyone you added is here, with who to reach out to next.', sel: '#nav [data-tab=base]', done: () => onTab('base') },
   { t: 'Send your first text', x: () => 'Tap <b>Text several people at once</b>, or tap one name to text just that person.', sel: '#bulkbtn', done: () => inView('send') || inView('person') },
   { t: 'Write it, pick people, press Start', x: () => 'The message is written for you and uses each person’s first name. Tick who gets it and press <b>Start</b>. Your phone opens Messages; you press Send. When you are finished here, tap <b>Next</b>.', next: 1 },
@@ -176,12 +176,12 @@ function paintTour(signedIn) {
 }
 function page() {
   if (S.state === 'loading') return `<p class="spin">Loading…</p>`;
-  if (S.state === 'error') return `<div class="card"><h3>TouchBase could not load</h3><p>${esc(S.err || '')}</p><div class="acts"><button class="btn" data-act="reload">Try again</button></div></div>`;
+  if (S.state === 'error') return `<div class="card"><h3>Base Run Go could not load</h3><p>${esc(S.err || '')}</p><div class="acts"><button class="btn" data-act="reload">Try again</button></div></div>`;
   if (S.state === 'out') return pSignIn();
   if (S.state === 'none') return pJoin();
   if (S.state === 'pending') return gate('You are on the list', `Thanks, ${esc(S.me.first_name)}. The campaign reviews each request by hand. You will get an email once it has been reviewed, and you can sign in here once you are approved.`);
-  if (S.state === 'paused') return gate('Your access is paused', 'The campaign has paused your TouchBase access. Reach out to the campaign if you think this is a mistake.');
-  if (S.state === 'removed') return gate('Your access has ended', 'Your TouchBase access is no longer active.');
+  if (S.state === 'paused') return gate('Your access is paused', 'The campaign has paused your Base Run Go access. Reach out to the campaign if you think this is a mistake.');
+  if (S.state === 'removed') return gate('Your access has ended', 'Your Base Run Go access is no longer active.');
   if (S.view) return ({ person: pPerson, add: pAdd, send: pSend, bulk: pBulk, hub: pHub })[S.view.v]();
   return ({ home: pHome, base: pBase, share: pShare, actions: pActions, me: pMe })[S.tab]();
 }
@@ -189,20 +189,20 @@ const gate = (h, p) => `<div class="card"><h3>${h}</h3><p>${p}</p><div class="ac
 
 /* ---------- signed out ---------- */
 function pSignIn() {
-  return `<div class="card hero"><h3 style="font-size:18px">TouchBase</h3><p>Reach the people you know in Ward 4 for Karim Marshall.</p></div>
+  return `<div class="card hero"><h3 style="font-size:18px">Base Run Go</h3><p>Reach the people you know in Ward 4 for Karim Marshall.</p></div>
   <div class="card"><h3>Sign in</h3><p>Enter your email and we will send you a private sign-in link. There is no password.</p>
   <label class="f">Email<input type="email" data-f="email" value="${esc(F('email'))}" autocomplete="email" placeholder="you@example.com"></label>
   <div class="acts"><button class="btn" data-act="signin">Email me a link</button></div>
   ${S.sentTo ? `<p id="sentnote" style="margin-top:10px"><b>Check your email.</b> A link is on its way to ${esc(S.sentTo)}. Open it on this device.</p>` : ''}
-  <p class="note" style="margin-top:10px">TouchBase is by invitation. The campaign approves each person.</p></div>`;
+  <p class="note" style="margin-top:10px">Base Run Go is by invitation. The campaign approves each person.</p></div>`;
 }
 function pJoin() {
   const code = store.get(JOIN_KEY);
-  if (!code) return gate('TouchBase is by invitation', 'This email is not on the campaign\'s list yet. Ask the supporter who told you about TouchBase for their personal link, or ask the campaign to add you.');
+  if (!code) return gate('Base Run Go is by invitation', 'This email is not on the campaign\'s list yet. Ask the supporter who told you about Base Run Go for their personal link, or ask the campaign to add you.');
   const J = S.join;
   if (J && J.ok === false) return gate('This link is no longer active', 'Ask the supporter who sent it for their current personal link, or ask the campaign to add you.');
   const teams = (J && J.teams) || [], rules = (J && J.rules) || [];
-  return `<div class="card" id="joincard"><h3>Ask to join TouchBase</h3><p>${J && J.inviter ? esc(J.inviter) + ' invited you.' : 'A supporter invited you.'} The campaign reviews each request before anyone gets in, and emails you either way.</p>
+  return `<div class="card" id="joincard"><h3>Ask to join Base Run Go</h3><p>${J && J.inviter ? esc(J.inviter) + ' invited you.' : 'A supporter invited you.'} The campaign reviews each request before anyone gets in, and emails you either way.</p>
   <div class="two2"><label class="f">First name<input type="text" data-f="jfirst" value="${esc(F('jfirst'))}" autocomplete="given-name"></label><label class="f">Last name<input type="text" data-f="jlast" value="${esc(F('jlast'))}" autocomplete="family-name"></label></div>
   <label class="f">Mobile number<input type="tel" data-f="jphone" value="${esc(F('jphone'))}" autocomplete="tel"></label>
   <label class="f">Street address where you are registered to vote<input type="text" data-f="jaddr" value="${esc(F('jaddr'))}" placeholder="For example, 410 Quincy St NW" autocomplete="street-address"></label>
@@ -267,7 +267,7 @@ const asked = c => (c.wants || []).some(w => w !== 'undecided');
 function baseList() {
   const q = S.q.trim().toLowerCase(), B = S.base.filter(c => (S.bf !== 'asked' || asked(c)) && (!q || full(c).toLowerCase().includes(q) || (c.preferred_name || '').toLowerCase().includes(q))),
     G = [['next', 'Reach out next', 'not contacted yet'], ['wait', 'Waiting to hear back', 'you reached out'], ['talk', 'Talked with', 'you have talked'], ['rest', 'Resting', 'no messages for now']];
-  if (!S.base.length) return `<div class="card"><h3>Start with the people you know</h3><p>Add friends, family and neighbors who live in Ward 4. TouchBase checks each one against Ward 4 voter registration.</p><div class="acts"><button class="btn" data-act="add">${ic('plus')} Add someone</button></div></div>`;
+  if (!S.base.length) return `<div class="card"><h3>Start with the people you know</h3><p>Add friends, family and neighbors who live in Ward 4. Base Run Go checks each one against Ward 4 voter registration.</p><div class="acts"><button class="btn" data-act="add">${ic('plus')} Add someone</button></div></div>`;
   if (!B.length && !q && S.bf === 'asked') return `<div class="card" id="noasks"><p>Nobody in your base has asked for anything yet. When someone wants a yard sign, to volunteer, to host or anything else, open them and tick it under “What they care about”.</p></div>`;
   if (!B.length) return `<div class="card" id="nomatch"><p>No one <b>in your base</b> matches “${esc(S.q.trim())}”. This box searches the people you have already added, not the voter list.</p><div class="acts"><button class="btn" data-act="addq">Look up “${esc(S.q.trim())}” in the Ward 4 voter list</button></div></div>`;
   return G.map(([k, label, sub]) => {
@@ -298,8 +298,8 @@ function pPerson() {
     ${c.match_state === 'several' ? `<p style="margin:8px 0 0">More than one Ward 4 voter has this name.</p><div class="acts"><button class="btn small" data-act="fixmatch">Find the right ${esc(nm(c))}</button></div>` : ''}
     ${(c.match_state === 'not_found' || c.match_state === 'none') && c.last_name ? `<div id="notfound"><p style="margin:8px 0 0">If ${esc(nm(c))} is registered in Ward 4, the registration may be under a full legal first name or a different last name.</p><div class="acts"><button class="btn small" data-act="fixmatch">Find ${esc(nm(c))} in the voter list</button></div></div>` : ''}</div>`;
   let send;
-  if (c.oth) send = `<div class="card" id="othc"><h3>Existing connection</h3><p>${esc(nm(c))} is already in touch with another TouchBase supporter, who reached out first. So no one is contacted twice, ${esc(nm(c))} stays with them for now. ${esc(nm(c))} becomes active on your list if that supporter pauses, stops, or gets no reply.</p></div>`;
-  else if (c.interest === 'no') send = `<div class="card"><h3>Not interested</h3><p>You marked ${esc(nm(c))} as not interested, so TouchBase will not suggest messages. You can change this below under “After you talk”.</p></div>`;
+  if (c.oth) send = `<div class="card" id="othc"><h3>Existing connection</h3><p>${esc(nm(c))} is already in touch with another Base Run Go supporter, who reached out first. So no one is contacted twice, ${esc(nm(c))} stays with them for now. ${esc(nm(c))} becomes active on your list if that supporter pauses, stops, or gets no reply.</p></div>`;
+  else if (c.interest === 'no') send = `<div class="card"><h3>Not interested</h3><p>You marked ${esc(nm(c))} as not interested, so Base Run Go will not suggest messages. You can change this below under “After you talk”.</p></div>`;
   else if (c.hold) send = `<div class="card" id="holdc"><h3>Resting</h3><p>${esc(nm(c))} has heard from you ${c.tries} times without a reply. That is enough for now, so messages from the app are paused.</p><p>If you talk in real life, tick below and ${esc(nm(c))} becomes active again.</p><div class="acts"><button class="btn" data-reply="person">I talked with ${esc(nm(c))} in person</button><button class="btn ghost" data-reply="call">We talked by phone</button></div></div>`;
   else send = `<div class="card" id="sendc"><h3>${ic('chat')} What to send next</h3>
     <textarea data-msg>${esc(msg)}</textarea>
@@ -447,7 +447,7 @@ function pSend() {
   const filtered = V.fh || V.fhow || V.fgrp || V.fst;
   return `<h2>Message several people</h2>
   <div class="chips" id="sendmode"><button class="chip${mode === 'each' ? ' on' : ''}" data-mode="each">Separate texts, each with their name</button><button class="chip${mode === 'group' ? ' on' : ''}" data-mode="group">One group message</button></div>
-  <p class="note" style="margin:0">${mode === 'each' ? 'Like a mail merge: one message, and each person gets their own text with their first name. TouchBase lines them up; your phone sends them one at a time.' : 'Everyone is in one thread and can see each other. Use this only for people who know each other.'}</p>
+  <p class="note" style="margin:0">${mode === 'each' ? 'Like a mail merge: one message, and each person gets their own text with their first name. Base Run Go lines them up; your phone sends them one at a time.' : 'Everyone is in one thread and can see each other. Use this only for people who know each other.'}</p>
   <div class="card"><h3>Message</h3><textarea data-stext>${esc(text)}</textarea><p class="note" style="margin-top:4px">${mode === 'each' ? '{first} becomes each person’s first name, or what you call them.' : ''}</p></div>
   <div class="card" id="sendwho"><h3>Who gets it</h3>
     <div class="two2">${sf('fh', 'Neighborhood', hoods.map(h => [h, h]))}${sf('fst', 'Where things stand', [['next', 'Not contacted yet'], ['wait', 'Waiting to hear back'], ['talk', 'Talked with']])}</div>
@@ -545,7 +545,7 @@ function pActions() {
   <div id="aall">${A.map(a => actionCard(a)).join('') || '<div class="card lock"><p>Nothing matches. Try “Any time”, or check back: the campaign adds events and shifts here.</p></div>'}</div>`;
 }
 
-const guideState = () => { let v = ''; try { v = localStorage.getItem('tb_tour') || ''; } catch (e) {} return v === 'done' ? 'Finished. Tap to go through it again.' : /^\d+$/.test(v) && +v > 0 ? `Welcome to TouchBase: step ${+v + 1} of ${GUIDE.length}. Tap to carry on.` : 'Welcome to TouchBase: set up your contacts, first text and first post.'; };
+const guideState = () => { let v = ''; try { v = localStorage.getItem('tb_tour') || ''; } catch (e) {} return v === 'done' ? 'Finished. Tap to go through it again.' : /^\d+$/.test(v) && +v > 0 ? `Welcome to Base Run Go: step ${+v + 1} of ${GUIDE.length}. Tap to carry on.` : 'Welcome to Base Run Go: set up your contacts, first text and first post.'; };
 /* ---------- Me ---------- */
 function pMe() {
   const L = level(), sec = S.meOpen || '', join = location.origin + '/?join=' + S.me.link_code;
@@ -559,7 +559,7 @@ function pMe() {
     <p class="note">Signed in as ${esc(S.me.email)}</p><div class="acts"><button class="btn" data-act="saveme">Save</button></div>`;
   const inv = `<p>Know someone who would be good at this? Send them your link. The campaign approves each person before they get in.</p><div class="msgbox" id="joinlink">${esc(join)}</div><div class="acts"><button class="btn ghost" data-act="copyjoin">Copy my link</button></div>`;
   const secs = [['prog', 'star', 'My progress', 'Points and level', prog], ['board', 'users', 'Leaderboard', 'Supporters and neighborhood teams', board],
-  ['bulk', 'plus', 'Bulk contact upload', 'Add many people from a contacts file', null], ['inv', 'link', 'Invite a friend to TouchBase', 'Your personal link', inv], ['mine', 'me', 'My details', 'Name, number, neighborhood', mineD]];
+  ['bulk', 'plus', 'Bulk contact upload', 'Add many people from a contacts file', null], ['inv', 'link', 'Invite a friend to Base Run Go', 'Your personal link', inv], ['mine', 'me', 'My details', 'Name, number, neighborhood', mineD]];
   return `<h2>Me</h2>${S.staff ? `<button class="msec" id="hubbtn" data-act="hub">${ic('check')}<span><b>Staff hub</b><small>Approve supporters, outreach record, actions</small></span></button>` : ''}
   <button class="msec go" id="guidebtn" data-act="tour"><i class="badge">${ic('star')}</i><span><b>Launch guide</b><small>${guideState()}</small></span><em aria-hidden="true">›</em></button>
   ${secs.map(([k, i, b, s, html]) => `<button class="msec${sec === k ? ' on' : ''}" id="ms-${k}" data-msec="${k}">${ic(i)}<span><b>${b}</b><small>${s}</small></span></button>${sec === k && html ? `<div class="card">${html}</div>` : ''}`).join('')}
@@ -593,7 +593,7 @@ function pHub() {
     <div class="card scroll"><p class="note" style="margin:0 0 6px">Tap a name to edit, remove or delete that person.</p><table class="t" id="ptable"><tr><th>Name</th><th>Email</th><th>Team</th><th>Voter</th><th>Role</th><th>Status</th><th>Last active</th><th></th></tr>${H.people.filter(p => p.status !== 'pending').map(p => `<tr><td>${p.role === 'supporter' || S.me.role === 'admin' ? `<button class="namebtn" data-act="pedit" data-id="${p.id}" title="Edit">${esc(p.first_name + ' ' + p.last_name)}</button>` : esc(p.first_name + ' ' + p.last_name)}</td><td>${esc(p.email)}</td><td>${esc(tname(p.team_id))}</td><td>${esc(VLABEL[vetOf(p).status || 'unverified'])}</td><td>${esc(p.role)}</td><td>${esc(p.status)}</td><td>${p.user_id ? esc(day(p.last_active_at)) : 'Not signed in yet'}</td><td class="rowacts">${p.role === 'supporter' || S.me.role === 'admin' ? `<button class="btn small ghost" data-act="pedit" data-id="${p.id}">Edit</button>` : ''}${p.id === S.me.id ? '' : p.status === 'approved' ? `<button class="btn small ghost" data-status="paused" data-sid="${p.id}">Pause</button>` : `<button class="btn small ghost" data-status="approved" data-sid="${p.id}">${p.status === 'removed' ? 'Restore' : 'Resume'}</button>`}</td></tr>${S.pEdit === p.id ? personEdit(p) : ''}`).join('')}</table></div>`;
   }
   if (sec === 'outreach') return tabs + `<div class="card scroll"><table class="t" id="otable"><tr><th>When</th><th>Supporter</th><th>Person</th><th>Voter record</th><th>How</th><th>Reply</th><th>Status</th><th>With now</th></tr>${H.outreach.map(o => `<tr><td>${esc(day(o.at))}</td><td>${esc(o.supporter)}</td><td>${esc(o.contact || 'Removed from list')}</td><td>${esc(o.crm_key || 'Not matched')}</td><td>${esc(o.offline ? 'Talked · ' : '')}${esc(VIA[o.channel] || o.channel)}${o.bulk ? ' (several)' : ''}</td><td>${o.replied_at ? 'Replied' : 'No reply'}</td><td>${o.hold ? 'Resting' : ''}</td><td>${esc(o.holder || '')}</td></tr>`).join('') || '<tr><td colspan="8">No outreach yet.</td></tr>'}</table></div>`;
-  const linkc = `<div class="card" id="linkcard"><h3>Links supporters share</h3><p>Each supporter gets these in My toolkit with their own code on them. A website link passes through TouchBase, which counts the tap and sends the visitor on. An ActBlue link goes straight to ActBlue with the supporter's code as its refcode, so donations show under that code in ActBlue's reports.</p>
+  const linkc = `<div class="card" id="linkcard"><h3>Links supporters share</h3><p>Each supporter gets these in My toolkit with their own code on them. A website link passes through Base Run Go, which counts the tap and sends the visitor on. An ActBlue link goes straight to ActBlue with the supporter's code as its refcode, so donations show under that code in ActBlue's reports.</p>
     ${(H.links || []).map(l => `<div class="linkrow" data-slink="${esc(l.key)}"${l.active ? '' : ' style="opacity:.55"'}><span><b>${esc(l.label)}</b> ${l.active ? '' : '<span class="pill">Hidden</span>'}<small class="lurl">${esc(l.url)}</small><small>${l.track ? `${l.taps} ${l.taps === 1 ? 'tap' : 'taps'}${l.top.length ? ' · most: ' + l.top.slice(0, 3).map(t => esc(t.name) + ' ' + t.taps).join(', ') : ''}` : 'Credited in ActBlue by refcode'}</small></span><button class="btn small ghost" data-lshow="${esc(l.key)}" data-on="${l.active ? '0' : '1'}">${l.active ? 'Hide' : 'Show'}</button></div>`).join('')}
     <div class="two2" style="margin-top:10px"><label class="f">Name supporters see<input type="text" data-f="lklabel" value="${esc(F('lklabel'))}" placeholder="For example, Where Karim stands"></label><label class="f">Kind<select data-f="lkkind">${opt('site', 'A page on the campaign website', F('lkkind') || 'site')}${opt('actblue', 'An ActBlue donation form', F('lkkind') || 'site')}</select></label></div>
     <label class="f">Address<input type="url" data-f="lkurl" value="${esc(F('lkurl'))}" placeholder="https://www.marshallfordc.com/…"></label>
@@ -614,11 +614,11 @@ function pHub() {
   if (sec === 'voters') {
     const vs = H.voters || {}, L = S.vload;
     return tabs + `<div class="card" id="vcard"><h3>Ward 4 voter list</h3><p><b id="vcount">${(vs.voters || 0).toLocaleString('en-US')}</b> voters loaded${vs.voters ? ` · ${vs.neighborhoods} neighborhoods · ${(vs.usually || 0).toLocaleString('en-US')} usually vote` : ''}.</p>
-    <p>This is what TouchBase checks names against. Supporters can see that a name is registered and the neighborhood, and a street name only when two voters share a name. The full address is for staff, in the search here.</p>
+    <p>This is what Base Run Go checks names against. Supporters can see that a name is registered and the neighborhood, and a street name only when two voters share a name. The full address is for staff, in the search here.</p>
     ${S.me.role !== 'admin' ? '<p class="note">Only an admin can load the voter list.</p>' : L && L.busy ? `<p id="vprog"><b>Loading… ${L.done.toLocaleString('en-US')} of ${L.total.toLocaleString('en-US')}</b></p><p class="note">Keep this page open until it finishes.</p>`
         : `<div class="acts"><label class="btn">Choose the voter file<input type="file" id="voterfile" accept=".csv,text/csv" hidden></label></div>
     ${L && L.err ? `<p class="err">${esc(L.err)}</p>` : ''}${L && L.msg ? `<p id="vdone"><b>${esc(L.msg)}</b></p>` : ''}
-    <p class="note" style="margin-top:8px">Get the file from the Supporter CRM: TouchBase Hub, Rules and settings, “Voter list for the TouchBase app”, Save the voter file. Loading it again updates people who changed and adds new ones. Delete the file from your computer afterwards.</p>`}</div>
+    <p class="note" style="margin-top:8px">Get the file from the Base Run CRM: Base Run Hub, Rules and settings, “Voter list for the Base Run Go app”, Save the voter file. Loading it again updates people who changed and adds new ones. Delete the file from your computer afterwards.</p>`}</div>
     <div class="card" id="vsearch"><h3>Find a voter</h3><p>Staff only. Shows the full address. Every search is logged with your name.</p>
     <div class="two2"><input type="search" data-f="vq" value="${esc(F('vq'))}" placeholder="First and last name"><div><button class="btn" data-act="vsearch">Search</button></div></div>
     ${S.vres ? `<div class="scroll" style="margin-top:10px"><table class="t" id="vtable"><tr><th>Name</th><th>Address</th><th>Neighborhood</th><th>Precinct</th><th>Usually votes</th></tr>${S.vres.map(x => `<tr><td>${esc(vname({ first: x.first_name, mi: x.middle_initial, last: x.last_name, suffix: x.suffix }))}</td><td>${esc(x.address || '')}${x.unit ? ' · ' + esc(x.unit) : ''}</td><td>${esc(x.neighborhood || '')}</td><td>${esc(x.precinct || '')}</td><td>${x.usually_votes ? 'Yes' : 'No'}</td></tr>`).join('') || '<tr><td colspan="5">No voter matches.</td></tr>'}</table></div>` : ''}</div>`;
@@ -677,7 +677,7 @@ async function saveVoter(p, key) {
   await API.rpc('staff_set_voter', val.startsWith('w:') ? { p_supporter: p.id, p_status: 'ward4', p_ref: val.slice(2) } : { p_supporter: p.id, p_status: val });
 }
 const voterNote = p => { const V = vetOf(p), n = (V.matches || []).length;
-  return V.status === 'ward4' || V.status === 'dc_other' ? '' : (n ? `${n} ${n === 1 ? 'person' : 'people'} on the Ward 4 voter list ${n === 1 ? 'has' : 'have'} this name.` : 'Nobody on the Ward 4 voter list has this name.') + ' TouchBase holds only the Ward 4 list, so a voter registered elsewhere in DC has to be checked with the Board of Elections.'; };
+  return V.status === 'ward4' || V.status === 'dc_other' ? '' : (n ? `${n} ${n === 1 ? 'person' : 'people'} on the Ward 4 voter list ${n === 1 ? 'has' : 'have'} this name.` : 'Nobody on the Ward 4 voter list has this name.') + ' Base Run Go holds only the Ward 4 list, so a voter registered elsewhere in DC has to be checked with the Board of Elections.'; };
 function applicant(p, tname) {
   const V = vetOf(p), inv = ((S.hub || {}).people || []).find(x => x.id === p.invited_by), ask = S.pDecl === p.id;
   return `<div class="appl" data-appl="${p.id}"><div><b>${esc(p.first_name + ' ' + p.last_name)}</b><small> · ${esc(p.email)}${p.phone ? ' · ' + esc(p.phone.replace(/(\d{3})(\d{3})(\d{4})/, '$1-$2-$3')) : ''}</small></div>
@@ -721,7 +721,7 @@ function calCard(C) {
       <small>Sign-ups for its events go to ${c.notify ? `<b>${esc(c.notify)}</b>` : 'the campaign’s address'}</small></span>${admin ? `<button class="btn small quiet" data-caloff="${c.id}">Disconnect</button>` : ''}</div>`; };
   const addOpen = S.calAdd || F('calurl') || F('calname') || F('calemail');
   return `<div class="card" id="calcard"><h3>Campaign calendars</h3>
-    ${cals.length ? `<p>TouchBase reads ${cals.length === 1 ? 'this calendar' : 'these calendars'} every 15 minutes. New events arrive hidden: open Edit to set the kind, points and what to expect, then Publish. The title, time and place follow the calendar; its notes are never copied.</p>${cals.map(one).join('')}<div class="acts"><button class="btn small" data-act="calsync">Check now</button></div>`
+    ${cals.length ? `<p>Base Run Go reads ${cals.length === 1 ? 'this calendar' : 'these calendars'} every 15 minutes. New events arrive hidden: open Edit to set the kind, points and what to expect, then Publish. The title, time and place follow the calendar; its notes are never copied.</p>${cals.map(one).join('')}<div class="acts"><button class="btn small" data-act="calsync">Check now</button></div>`
       : `<p>No calendar is connected yet.${admin ? ' Connect a Google or Outlook calendar and its events show up here as hidden actions for you to publish.' : ' An admin can connect one.'}</p>`}
     ${admin ? `<details class="dd" id="caladd" style="margin-top:10px"${addOpen ? ' open' : ''}><summary>Connect ${cals.length ? 'another' : 'a'} calendar</summary><div class="in">
       <label class="f" style="margin-top:8px">Whose calendar is it?<input type="text" data-f="calname" value="${esc(F('calname'))}" placeholder="For example, Field director"></label>
@@ -730,7 +730,7 @@ function calCard(C) {
       <div class="acts"><button class="btn" data-act="calon">Connect the calendar</button></div>
       <p class="note">Google Calendar: in the calendar's settings, copy "Secret address in iCal format". Outlook: publish the calendar and copy its ICS link. Anyone who has this link can read the whole calendar, so paste it only here.</p></div></details>` : ''}</div>
   <div class="card" id="notifycard"><h3>Who is told about sign-ups</h3>
-    <p>When a supporter signs up for an action, TouchBase writes a message to the address set on that action. If there is none, it goes to the action's calendar address, and otherwise to the campaign's address here. Offers to host go to the campaign's address.</p>
+    <p>When a supporter signs up for an action, Base Run Go writes a message to the address set on that action. If there is none, it goes to the action's calendar address, and otherwise to the campaign's address here. Offers to host go to the campaign's address.</p>
     <label class="f">The campaign's address<input type="email" data-f="nemail" value="${esc(S.form.nemail !== undefined ? S.form.nemail : (C.notify || ''))}" placeholder="crm@…"${admin ? '' : ' disabled'}></label>
     <label class="f">Send these emails from<input type="email" data-f="nfrom" value="${esc(S.form.nfrom !== undefined ? S.form.nfrom : (M.from || ''))}" placeholder="touchbase@…"${admin ? '' : ' disabled'}></label>
     <p class="note">The “from” address has to be on the domain the campaign verified with its email service. Replies go to the campaign's address.</p>
@@ -743,7 +743,7 @@ function calCard(C) {
 function actEditCard(a, kinds) {
   const E = k => F('e_' + k), cal = !!a.cal_uid;
   return `<div class="card" data-haction="${a.id}" id="actedit"><h3>Edit: ${esc(a.title)}</h3>
-    ${cal ? '<p class="note">This came from the calendar. Change its title, time or place there and TouchBase will follow.</p>'
+    ${cal ? '<p class="note">This came from the calendar. Change its title, time or place there and Base Run Go will follow.</p>'
       : `<label class="f">Title<input type="text" data-f="e_title" value="${esc(E('title'))}"></label><div class="two2"><label class="f">Starts<input type="datetime-local" data-f="e_start" value="${esc(E('start'))}"></label><label class="f">Place<input type="text" data-f="e_place" value="${esc(E('place'))}"></label></div>`}
     <div class="two2"><label class="f">Kind<select data-f="e_kind">${kinds.map(([k, l]) => opt(k, l, E('kind'))).join('')}</select></label><label class="f">Neighborhood<input type="text" data-f="e_area" value="${esc(E('area'))}"></label></div>
     <label class="f">What to expect<input type="text" data-f="e_what" value="${esc(E('what'))}"></label>
@@ -753,11 +753,11 @@ function actEditCard(a, kinds) {
     <label class="cb"><input type="checkbox" data-f="e_inp" ${E('inp') ? 'checked' : ''}> In person (navy points)</label><label class="cb"><input type="checkbox" data-f="e_asg" ${E('asg') ? 'checked' : ''}> This week's assignment</label><label class="cb"><input type="checkbox" data-f="e_full" ${E('full') ? 'checked' : ''}> Full: no more sign-ups</label>
     <div class="acts"><button class="btn small" data-act="asave">Save</button>${a.published ? '' : '<button class="btn small ghost" data-act="asavepub">Save and publish</button>'}<button class="btn small quiet" data-act="acancel">Cancel</button></div></div>`;
 }
-/* load the voter file the Supporter CRM saves: key, first, last, neighborhood, precinct, usually_votes */
+/* load the voter file the Base Run CRM saves: key, first, last, neighborhood, precinct, usually_votes */
 async function loadVoters(text) {
   const rows = parseDelimited(text), L = S.vload = { busy: false, done: 0, total: 0, err: '', msg: '' };
   const h = (rows[0] || []).map(x => x.trim().toLowerCase()), want = ['key', 'first', 'middle', 'suffix', 'last', 'neighborhood', 'precinct', 'usually_votes', 'address', 'unit', 'household'], ix = want.map(w => h.indexOf(w));
-  if (ix.some(i => i < 0) || h.some(x => x && !want.includes(x))) { L.err = 'That is not the current voter file from the Supporter CRM. Save a fresh one there and choose it here.'; return render(); }
+  if (ix.some(i => i < 0) || h.some(x => x && !want.includes(x))) { L.err = 'That is not the current voter file from the Base Run CRM. Save a fresh one there and choose it here.'; return render(); }
   const all = rows.slice(1).map(r => ({ k: r[ix[0]], f: r[ix[1]], m: r[ix[2]], s: r[ix[3]], l: r[ix[4]], n: r[ix[5]], p: r[ix[6]], u: /^(1|true|y|yes)$/i.test(String(r[ix[7]]).trim()), a: r[ix[8]], un: r[ix[9]], h: r[ix[10]] })).filter(r => r.k && r.f && r.l);
   if (!all.length) { L.err = 'The file has no voters in it.'; return render(); }
   L.busy = true; L.total = all.length; render();
@@ -1040,7 +1040,7 @@ document.addEventListener('change', e => {
     const file = el.files[0], rd = new FileReader();
     rd.onload = async () => {
       const rows = readContacts(String(rd.result), file.name);
-      if (!rows.length) { V.err = 'TouchBase could not find names in that file. Use a .vcf contacts file, or a .csv with First name and Last name columns.'; return render(); }
+      if (!rows.length) { V.err = 'Base Run Go could not find names in that file. Use a .vcf contacts file, or a .csv with First name and Last name columns.'; return render(); }
       try { const res = await API.rpc('check_names', { p: rows.map(r => ({ first: r.first, last: r.last })) }); rows.forEach((r, i) => { r.res = res[i]; r.on = !!(res[i] && (res[i].registered || res[i].maybe)); }); V.rows = rows; V.err = ''; }
       catch (x) { V.err = x.message; }
       render();
